@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { cleanLabels, uniqueLabels } from '../../shared/labels'
 import {
   type AddResult,
   type AddTasksResponse,
@@ -10,7 +11,8 @@ import {
   type TaskResponse,
 } from '../../shared/task'
 import { titleKey } from '../../shared/text'
-import { DEFAULT_TOPIC, type TopicId } from '../../shared/topics'
+import type { TopicId } from '../../shared/topics'
+import { classify } from '../../shared/topics/classify'
 import { DAY_MS } from '../maintenance'
 import type { Sql } from '../sql'
 import { isUniqueViolation } from './accounts'
@@ -122,10 +124,23 @@ async function writeTask(tx: Sql, statement: string, params: readonly unknown[])
   return toTask(row)
 }
 
-/** Where a new task goes: the topic it brings or, without one, «Otros». */
+/** Where a new task goes: the topic it brings (Claude says it) or the one its title suggests. */
 function topicFor(entry: NewTask): TopicId {
-  // Issue #7 replaces the default with classify(entry.title).
-  return entry.topic ?? DEFAULT_TOPIC
+  return entry.topic ?? classify(entry.title)
+}
+
+/**
+ * The household's labels, each once and as it was written first: those of its
+ * tasks, pending or done (a deleted task's do not count).
+ */
+async function labelsOf(tx: Sql, householdId: string): Promise<string[]> {
+  const rows = await tx.query<{ labels: string[] }>(
+    `SELECT labels FROM tasks
+      WHERE household_id = $1 AND deleted_at IS NULL AND cardinality(labels) > 0
+      ORDER BY created_at, number`,
+    [householdId],
+  )
+  return uniqueLabels(rows.flatMap((row) => row.labels))
 }
 
 function sameLabels(a: readonly string[], b: readonly string[]): boolean {
@@ -243,6 +258,8 @@ export class Tasks {
         let number = household.nextNumber
         const now = this.timestamp()
         const results: AddResult[] = []
+        // «aca» and «ACÁ» take the form the household already uses.
+        let known = await labelsOf(tx, householdId)
 
         for (const entry of entries) {
           let id = entry.id
@@ -263,6 +280,8 @@ export class Tasks {
           }
 
           if (count >= MAX_TASKS_PER_HOUSEHOLD) throw new TooManyTasksError()
+          const labels = cleanLabels(entry.labels ?? [], known)
+          known = uniqueLabels([...known, ...labels])
           const task = await writeTask(
             tx,
             `INSERT INTO tasks (id, household_id, number, title, title_key, topic, notes, due_date,
@@ -278,7 +297,7 @@ export class Tasks {
               entry.notes ?? '',
               entry.dueDate ?? null,
               entry.important ?? false,
-              entry.labels ?? [],
+              labels,
               userId,
               now,
             ],
@@ -322,7 +341,8 @@ export class Tasks {
         const found = await findTask(tx, householdId, id)
         if (!found || found.deleted) return { changed: false, value: null }
         const now = this.timestamp()
-        const columns = changedColumns(found.task, patch, userId, now)
+        const labels = patch.labels && cleanLabels(patch.labels, await labelsOf(tx, householdId))
+        const columns = changedColumns(found.task, { ...patch, labels }, userId, now)
         if (columns.length === 0) return { changed: false, value: found.task }
         columns.push(['updated_at', now])
         // The column names come from changedColumns, never from the request.

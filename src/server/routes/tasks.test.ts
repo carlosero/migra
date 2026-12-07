@@ -130,7 +130,7 @@ describe('POST /api/tasks', () => {
       createdAt: at,
       updatedAt: at,
     })
-    // Without a topic it goes to «Otros» (for now); the rest, empty.
+    // Without a topic its title decides (nothing in this one: «Otros»); the rest, empty.
     expect(res.body.results[1]?.task).toMatchObject({
       topic: 'other',
       notes: '',
@@ -583,6 +583,57 @@ describe('POST /api/tasks/:id/restore', () => {
     const res = await ana.call<ApiErrorBody>('POST', `/tasks/${randomUUID()}/restore`)
     expect(res.status).toBe(404)
     expect(res.body).toEqual(NOT_FOUND)
+  })
+})
+
+describe('topics and labels', () => {
+  it('puts what comes without a topic where its title says, and keeps the topic that comes', async () => {
+    const { ana } = await setup()
+    const res = await ana.add([
+      { title: 'Vender el carro' },
+      { title: 'Certificado de salud de los perros' },
+      { title: 'Comprar un colchón' },
+      { title: 'Llamar a la abuela' },
+      // Claude always says the topic: it knows better than the dictionary.
+      { title: 'Comprar los pasajes', topic: 'shopping' },
+    ])
+    expect(res.body.results.map(({ task }) => task.topic)).toEqual([
+      'selling',
+      'pets',
+      'shopping',
+      'other',
+      'shopping',
+    ])
+  })
+
+  it('keeps each label as the household wrote it first, however it comes', async () => {
+    const { ana } = await setup()
+    const first = await addOne(ana, { title: 'Vender el carro', labels: ['Acá'] })
+    expect(first.labels).toEqual(['Acá'])
+
+    const res = await ana.add([
+      { title: 'Vender la moto', labels: ['aca', 'ACÁ', 'urgente'] },
+      { title: 'Cerrar la cuenta del banco', labels: ['allá'] },
+      // Within the same request too.
+      { title: 'Abrir una cuenta allá', labels: ['#ALLA', ' Urgente '] },
+    ])
+    expect(res.body.results.map(({ task }) => task.labels)).toEqual([
+      ['Acá', 'urgente'],
+      ['allá'],
+      ['allá', 'urgente'],
+    ])
+
+    const changed = await ana.update(first.id, { labels: ['URGENTE', 'aca', 'Nuevo'] })
+    expect(changed.body.task.labels).toEqual(['urgente', 'Acá', 'Nuevo'])
+  })
+
+  it('forgets the form of a label no task uses any more', async () => {
+    const { ana } = await setup()
+    const task = await addOne(ana, { title: 'Vender el carro', labels: ['Acá'] })
+    await ana.remove(task.id)
+    expect((await addOne(ana, { title: 'Vender la moto', labels: ['aca'] })).labels).toEqual([
+      'aca',
+    ])
   })
 })
 

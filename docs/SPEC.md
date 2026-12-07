@@ -74,7 +74,7 @@ Fijos en código y en este orden. Un tema sin pendientes ni hechos no se muestra
 Un diccionario propio de palabras y frases en español y en inglés, sin distinguir mayúsculas, acentos ni plurales, sin IA ni servicios externos:
 
 1. Si el título habla de deshacerse de algo (vender, regalar, donar, rematar, *sell*, *donate*…) → **Ventas**.
-2. Si no, decide la palabra de cosa del tema con más prioridad: **Mascotas › Salud › Viaje › Envíos › Legal › Dinero › Casa › Compras**. Una frase conocida («seguro médico», «cuenta de luz») cuenta como una sola cosa.
+2. Si no, decide la palabra de cosa del tema con más prioridad: **Mascotas › Salud › Viaje › Envíos › Legal › Dinero › Casa › Compras**. Una frase conocida («seguro médico», «cuenta de luz») cuenta como una sola cosa. Enviar o mandar algo de Compras es un envío («Enviar los muebles»).
 3. Si solo hay un verbo genérico: comprar → **Compras**; enviar o empacar → **Envíos**; cancelar o contratar → **Casa**.
 4. Si nada coincide, **Otros**.
 
@@ -182,7 +182,7 @@ En los ejemplos, hoy es el lunes 2026-12-07.
 
 - Las `#etiquetas` se quitan del título estén donde estén.
 - La fecha va al final de la línea, con o sin «para el», «para», «antes del», «hasta el» o «el» delante: hoy, mañana, pasado mañana, un día de la semana (el próximo: un lunes, «el lunes» es el de la semana que viene; también «este lunes» o «el próximo lunes»), `d/m`, `d/m/aa`, `d/m/aaaa`, «15 de enero» o «15 ene» (con el año detrás, si quieres: «15 de enero de 2028»).
-- Sin año, la próxima vez que llegue ese día (hoy incluido). Una fecha imposible se queda en el título. Si quitar la fecha dejara el título vacío, todo es título.
+- Sin año, la próxima vez que llegue ese día (hoy incluido). Una fecha imposible se queda en el título, y también una unida a él por «de», «del», «al», «y», «o»… («la cuota del 20 de febrero», «hoy o mañana»). Si quitar la fecha dejara el título vacío, todo es título.
 - El título empieza con mayúscula y, si pasa de 120 caracteres, se corta.
 
 ### Ajustes (`/ajustes`)

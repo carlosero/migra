@@ -13,9 +13,9 @@ import {
 import { titleKey } from '../../shared/text'
 import type { TopicId } from '../../shared/topics'
 import { classify } from '../../shared/topics/classify'
+import { isUniqueViolation } from '../errors'
 import { DAY_MS } from '../maintenance'
 import type { Sql } from '../sql'
-import { isUniqueViolation } from './accounts'
 import { bumpRevision } from './households'
 
 /** How long a deleted task can still come back with «Deshacer». */

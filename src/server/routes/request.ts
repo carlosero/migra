@@ -2,6 +2,17 @@ import type { Context } from 'hono'
 import type { ApiErrorBody } from '../../shared/api'
 import type { z } from '../../shared/zod'
 
+/** An invitation code that opens nothing (changed, mistyped or made up). */
+export const INVALID_INVITE = {
+  error: 'Este enlace de invitación no vale: puede que lo hayan cambiado. Pide uno nuevo.',
+  code: 'invalid_invite',
+} as const satisfies ApiErrorBody
+
+export const HOUSEHOLD_FULL = {
+  error: 'Ese hogar ya tiene 8 personas, el máximo.',
+  code: 'household_full',
+} as const satisfies ApiErrorBody
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** An id from the path that is not a uuid does not exist: no need to ask Postgres. */

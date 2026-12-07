@@ -138,6 +138,11 @@ export interface AuthLimiters {
   loginByAccount: RateLimiter
   /** Attempts to create an account from one IP (an email already taken too): 5 in an hour block it for an hour. */
   signupByIp: RateLimiter
+  /**
+   * Invitation codes that open nothing, from one IP: 10 in 15 minutes block it
+   * for 15 minutes (to see an invitation, join or sign up with one).
+   */
+  invitesByIp: RateLimiter
 }
 
 export function defaultAuthLimiters(): AuthLimiters {
@@ -145,5 +150,6 @@ export function defaultAuthLimiters(): AuthLimiters {
     loginByIp: new RateLimiter({ max: 5, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
     loginByAccount: new RateLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
     signupByIp: new RateLimiter({ max: 5, windowMs: 60 * MINUTE, blockMs: 60 * MINUTE }),
+    invitesByIp: new RateLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
   }
 }

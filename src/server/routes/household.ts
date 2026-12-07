@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { checkName } from '../../shared/account'
-import type { ApiErrorBody, UpdateMeResponse } from '../../shared/api'
+import type { ApiErrorBody, InviteCodeResponse, UpdateMeResponse } from '../../shared/api'
 import { type HouseholdSnapshot, householdTag } from '../../shared/household'
 import type { Accounts } from '../domain/accounts'
 import type { Households } from '../domain/households'
@@ -30,6 +30,20 @@ export function householdRoutes(deps: HouseholdDeps): Hono<AppEnv> {
     if (!snapshot) return c.json<ApiErrorBody>(notFound, 404)
     c.header('ETag', householdTag(householdId, snapshot.revision))
     return c.json<HouseholdSnapshot>(snapshot)
+  })
+
+  // The link to invite someone: /unirse/<code>. Anyone in the household sees it.
+  app.get('/household/invite', async (c) => {
+    const code = await deps.households.inviteCode(sessionUser(c).householdId)
+    if (code === null) return c.json<ApiErrorBody>(notFound, 404)
+    return c.json<InviteCodeResponse>({ code })
+  })
+
+  // «Cambiar el enlace»: the one before stops working.
+  app.post('/household/invite', async (c) => {
+    const code = await deps.households.changeInviteCode(sessionUser(c).householdId)
+    if (code === null) return c.json<ApiErrorBody>(notFound, 404)
+    return c.json<InviteCodeResponse>({ code })
   })
 
   app.patch('/me', async (c) => {

@@ -68,6 +68,32 @@ export interface RegisterBody {
   invite?: string
 }
 
+/** GET and POST /api/household/invite: the link is /unirse/<code>. */
+export interface InviteCodeResponse {
+  code: string
+}
+
+/**
+ * What an invitation would do with whoever opens it: `anonymous` (no session),
+ * `can_join` (your household is empty), `member` (you are in it already),
+ * `not_empty` (yours has tasks or someone else) or `full` (it has 8 people).
+ */
+export type InviteStatus = 'anonymous' | 'can_join' | 'member' | 'not_empty' | 'full'
+
+/** GET /api/invites/:code */
+export interface InviteInfo {
+  householdName: string
+  /** Who arrived first: «Ana y 1 persona más». */
+  firstMember: string
+  memberCount: number
+  status: InviteStatus
+}
+
+/** POST /api/invites/:code/join */
+export interface JoinResponse {
+  householdId: string
+}
+
 /** PATCH /api/me */
 export interface UpdateMeBody {
   name: string

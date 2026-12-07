@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { DEFAULT_HOUSEHOLD_NAME, type HouseholdSnapshot, type Member } from '../../shared/household'
+import { isUniqueViolation } from '../errors'
 import type { Sql } from '../sql'
 import { tasksOf } from './tasks'
 
@@ -20,6 +21,28 @@ export async function insertHousehold(tx: Sql, timezone: string, at: string): Pr
   )
   if (!row) throw new Error('INSERT returned no household')
   return row.id
+}
+
+/** How many people a household has. */
+export async function memberCount(tx: Sql, householdId: string): Promise<number> {
+  const [row] = await tx.query<{ members: number }>(
+    'SELECT count(*)::int AS members FROM users WHERE household_id = $1',
+    [householdId],
+  )
+  return row?.members ?? 0
+}
+
+/**
+ * Whether the household has nothing of anyone but this account: nobody else
+ * and no task, pending or done (deleted ones do not count).
+ */
+export async function isEmptyBut(tx: Sql, householdId: string, userId: string): Promise<boolean> {
+  const [row] = await tx.query<{ busy: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM users WHERE household_id = $1 AND id <> $2)
+         OR EXISTS (SELECT 1 FROM tasks WHERE household_id = $1 AND deleted_at IS NULL) AS busy`,
+    [householdId, userId],
+  )
+  return row?.busy === false
 }
 
 /** Raises the revision of a household the caller has locked; returns the new one. */
@@ -52,6 +75,35 @@ export class Households {
       [householdId],
     )
     return row ? Number(row.revision) : null
+  }
+
+  /** The code of the household's invitation link; null if it does not exist. */
+  async inviteCode(householdId: string): Promise<string | null> {
+    const [row] = await this.sql.query<{ invite_code: string }>(
+      'SELECT invite_code FROM households WHERE id = $1',
+      [householdId],
+    )
+    return row?.invite_code ?? null
+  }
+
+  /**
+   * «Cambiar el enlace»: a new code, and the one before stops working at once.
+   * It is not in the snapshot, so the revision stays. Null if the household
+   * does not exist.
+   */
+  async changeInviteCode(householdId: string): Promise<string | null> {
+    // Two equal codes (one in 2^96) would be refused by the index: another one.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const [row] = await this.sql.query<{ invite_code: string }>(
+          'UPDATE households SET invite_code = $2 WHERE id = $1 RETURNING invite_code',
+          [householdId, newInviteCode()],
+        )
+        return row?.invite_code ?? null
+      } catch (error) {
+        if (attempt >= 3 || !isUniqueViolation(error, 'households_invite_code_key')) throw error
+      }
+    }
   }
 
   /**

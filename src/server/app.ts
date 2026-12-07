@@ -1,17 +1,20 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { routePath } from 'hono/route'
 import type { ApiErrorBody, HealthInfo } from '../shared/api'
 import { APP_VERSION } from '../shared/version'
 import { BCRYPT_COST } from './auth'
 import type { ServerConfig } from './config'
 import { Accounts } from './domain/accounts'
 import { Households } from './domain/households'
+import { Invites } from './domain/invites'
 import { Tasks } from './domain/tasks'
 import { describeError } from './errors'
 import { httpsOnly } from './https'
 import { type AuthLimiters, defaultAuthLimiters } from './limits'
 import { type AppEnv, type AuthDeps, authRoutes, loadSession, requireSession } from './routes/auth'
 import { householdRoutes } from './routes/household'
+import { inviteRoutes } from './routes/invites'
 import { taskRoutes } from './routes/tasks'
 import { csrfGuard, ROBOTS_TXT, securityHeaders } from './security'
 import { ping, type Sql } from './sql'
@@ -34,6 +37,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const accounts = new Accounts(sql, now)
   const households = new Households(sql)
   const tasks = new Tasks(sql, now)
+  const invites = new Invites(sql, now)
   const authDeps: AuthDeps = {
     accounts,
     limiters: deps.limiters ?? defaultAuthLimiters(),
@@ -46,7 +50,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.onError((err, c) => {
-    console.error('Error inesperado al atender', c.req.method, c.req.path, describeError(err))
+    // The route as registered («/api/invites/:code»): an invitation code never reaches the logs.
+    console.error('Error inesperado al atender', c.req.method, routePath(c), describeError(err))
     return c.json<ApiErrorBody>(
       { error: 'Algo salió mal en el servidor.', code: 'server_error' },
       500,
@@ -94,6 +99,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // From here on, the session cookie (if any) is read once per request.
   app.use('/api/*', loadSession(authDeps))
   app.route('/api/auth', authRoutes(authDeps))
+  // Seeing an invitation needs no session (joining does).
+  app.route('/api', inviteRoutes({ invites, limiters: authDeps.limiters, now }))
 
   // Everything else under /api needs a session.
   app.use('/api/*', requireSession())

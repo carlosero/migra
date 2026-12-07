@@ -1,6 +1,8 @@
+import { INVITE_CODE, MAX_MEMBERS } from '../../shared/household'
 import { hashToken, newToken, SESSION_TTL_MS } from '../auth'
+import { isUniqueViolation } from '../errors'
 import type { Sql } from '../sql'
-import { bumpRevision, insertHousehold } from './households'
+import { bumpRevision, insertHousehold, memberCount } from './households'
 
 /** Who is calling: the account and the household it is in now. */
 export interface SessionUser {
@@ -27,14 +29,8 @@ export interface NewAccount {
   passwordHash: string
 }
 
-/** Postgres error code for a UNIQUE violation. */
-const UNIQUE_VIOLATION = '23505'
-
-export function isUniqueViolation(error: unknown, constraint?: string): boolean {
-  if (typeof error !== 'object' || error === null) return false
-  const { code, constraint: name } = error as { code?: unknown; constraint?: unknown }
-  return code === UNIQUE_VIOLATION && (constraint === undefined || name === constraint)
-}
+/** Why an invitation cannot take one more account. */
+export type InviteRefusal = 'invalid_invite' | 'household_full'
 
 interface UserRow {
   id: string
@@ -63,7 +59,7 @@ export class Accounts {
     account: NewAccount,
     timezone: string,
   ): Promise<SessionUser | 'email_taken'> {
-    return this.insertUser(account, async (tx) => insertHousehold(tx, timezone, this.timestamp()))
+    return this.insertUser<never>(account, (tx) => insertHousehold(tx, timezone, this.timestamp()))
   }
 
   /** Creates the account inside an existing household, which sees one more member. */
@@ -71,20 +67,44 @@ export class Accounts {
     account: NewAccount,
     householdId: string,
   ): Promise<SessionUser | 'email_taken'> {
-    return this.insertUser(account, async (tx) => {
+    return this.insertUser<never>(account, async (tx) => {
       await tx.query('SELECT id FROM households WHERE id = $1 FOR UPDATE', [householdId])
       await bumpRevision(tx, householdId)
       return householdId
     })
   }
 
-  private async insertUser(
+  /**
+   * Creates the account in the household of an invitation, if the code is
+   * still its own (it may have changed) and the household has room.
+   */
+  async createWithInvite(
     account: NewAccount,
-    householdFor: (tx: Sql) => Promise<string>,
-  ): Promise<SessionUser | 'email_taken'> {
+    code: string,
+  ): Promise<SessionUser | 'email_taken' | InviteRefusal> {
+    if (!INVITE_CODE.test(code)) return 'invalid_invite'
+    return this.insertUser<InviteRefusal>(account, async (tx) => {
+      // Locked: two accounts at once cannot both take the last place.
+      const [household] = await tx.query<{ id: string }>(
+        'SELECT id FROM households WHERE invite_code = $1 FOR UPDATE',
+        [code],
+      )
+      if (!household) return { refused: 'invalid_invite' }
+      if ((await memberCount(tx, household.id)) >= MAX_MEMBERS) return { refused: 'household_full' }
+      await bumpRevision(tx, household.id)
+      return household.id
+    })
+  }
+
+  /** The account, in the household `householdFor` gives (or why there is none). */
+  private async insertUser<Refusal extends InviteRefusal>(
+    account: NewAccount,
+    householdFor: (tx: Sql) => Promise<string | { refused: Refusal }>,
+  ): Promise<SessionUser | 'email_taken' | Refusal> {
     try {
       return await this.sql.transaction(async (tx) => {
         const householdId = await householdFor(tx)
+        if (typeof householdId !== 'string') return householdId.refused
         const [row] = await tx.query<UserRow>(
           `INSERT INTO users (email, password_hash, name, household_id, joined_at, created_at)
            VALUES ($1, $2, $3, $4, $5, $5)

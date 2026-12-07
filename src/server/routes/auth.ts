@@ -14,6 +14,7 @@ import {
 } from '../auth'
 import type { Accounts, SessionUser } from '../domain/accounts'
 import { type AuthLimiters, ipLimitKey, type LimitDecision } from '../limits'
+import { HOUSEHOLD_FULL, INVALID_INVITE } from './request'
 
 /** What the session middleware leaves for the routes. */
 export interface AppEnv {
@@ -159,7 +160,10 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
   app.get('/session', (c) => c.json<SessionInfo>(sessionInfo(c.get('user'), deps.signupOpen)))
 
   app.post('/register', async (c) => {
-    if (!deps.signupOpen) {
+    const body = await readFields(c)
+    // With an invitation the account joins that household, also with signup closed.
+    const invite = body.invite === undefined || body.invite === null ? null : body.invite
+    if (!deps.signupOpen && invite === null) {
       return c.json<ApiErrorBody>(
         { error: 'Ahora mismo no se pueden crear cuentas nuevas.', code: 'signup_closed' },
         403,
@@ -168,8 +172,11 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
     const ip = ipLimitKey(clientIp(c))
     const blocked = deps.limiters.signupByIp.check(ip, deps.now())
     if (!blocked.allowed) return tooManyAttempts(c, blocked)
+    if (invite !== null) {
+      const guessing = deps.limiters.invitesByIp.check(ip, deps.now())
+      if (!guessing.allowed) return tooManyAttempts(c, guessing)
+    }
 
-    const body = await readFields(c)
     const name = checkName(body.name)
     const email = checkEmail(body.email)
     const password = checkNewPassword(body.password)
@@ -185,11 +192,25 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
     // expensive part), and it counts from now: no await before taking it.
     const attempt = deps.limiters.signupByIp.start(ip, deps.now())
     if (!attempt.allowed) return tooManyAttempts(c, attempt)
+    const withInvite = invite === null ? null : deps.limiters.invitesByIp.start(ip, deps.now())
+    if (withInvite && !withInvite.allowed) {
+      deps.limiters.signupByIp.finish(ip, deps.now(), true)
+      return tooManyAttempts(c, withInvite)
+    }
+    let invalidInvite = false
     try {
       const passwordHash = await hashPassword(password.value, deps.bcryptCost)
       const account = { name: name.value, email: email.value, passwordHash }
       const timezone = canonicalTimeZone(body.timezone) ?? 'UTC'
-      const user = await deps.accounts.createWithHousehold(account, timezone)
+      const user =
+        invite === null
+          ? await deps.accounts.createWithHousehold(account, timezone)
+          : await deps.accounts.createWithInvite(account, typeof invite === 'string' ? invite : '')
+      if (user === 'invalid_invite') {
+        invalidInvite = true
+        return c.json<ApiErrorBody>(INVALID_INVITE, 404)
+      }
+      if (user === 'household_full') return c.json<ApiErrorBody>(HOUSEHOLD_FULL, 409)
       if (user === 'email_taken') {
         return c.json<ApiErrorBody>(
           {
@@ -202,6 +223,7 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
       return c.json<SessionInfo>(await startSession(c, user), 201)
     } finally {
       deps.limiters.signupByIp.finish(ip, deps.now(), true)
+      if (withInvite) deps.limiters.invitesByIp.finish(ip, deps.now(), invalidInvite)
     }
   })
 

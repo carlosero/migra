@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { householdTag } from '../../shared/household'
+import { type HouseholdSnapshot, householdTag } from '../../shared/household'
+import type { AddTasksResponse } from '../../shared/task'
 import { hashPassword } from '../auth'
 import { Accounts } from '../domain/accounts'
-import { insertHousehold, jsonInit, makeTestApp, only, TEST_BCRYPT_COST } from '../test-helpers'
+import {
+  addMember,
+  householdOf,
+  insertHousehold,
+  insertTask,
+  jsonInit,
+  makeTestApp,
+  only,
+  TEST_BCRYPT_COST,
+} from '../test-helpers'
 
 interface Snapshot {
   revision: number
@@ -105,6 +115,69 @@ describe('GET /api/household', () => {
     expect(body.members.map((m) => m.name)).toEqual(['Ana', 'Luis'])
     // Someone arriving is a change of the household.
     expect(body.revision).toBe(1)
+  })
+
+  it('brings the tasks that are not deleted, by number, and none of another household', async () => {
+    const { app, register, sql } = await makeTestApp()
+    const cookie = await register()
+    const householdId = await householdOf(app, cookie)
+    await insertTask(sql, householdId, { number: 3, title: 'Tres' })
+    await insertTask(sql, householdId, { number: 1, title: 'Uno' })
+    await insertTask(sql, householdId, {
+      number: 2,
+      title: 'Dos',
+      deletedAt: '2026-12-06T10:00:00Z',
+    })
+    await insertTask(sql, householdId, {
+      number: 4,
+      title: 'Cuatro',
+      doneAt: '2026-12-05T10:00:00Z',
+    })
+    await insertTask(sql, await insertHousehold(sql), { number: 1, title: 'Ajeno' })
+    const res = await app.request('/api/household', { headers: { cookie } })
+    const body = (await res.json()) as HouseholdSnapshot
+    expect(body.tasks.map((task) => [task.number, task.title, task.doneAt])).toEqual([
+      [1, 'Uno', null],
+      [3, 'Tres', null],
+      [4, 'Cuatro', '2026-12-05T10:00:00.000Z'],
+    ])
+  })
+
+  it('names who wrote each task down and who did it, and nobody once that account is gone', async () => {
+    const test = await makeTestApp()
+    const ana = await test.register()
+    const luis = await addMember(test, await householdOf(test.app, ana))
+    const call = (cookie: string, method: string, path: string, body?: unknown) =>
+      test.app.request(`/api${path}`, jsonInit(method, body, { cookie }))
+    const added = (await (
+      await call(luis, 'POST', '/tasks', {
+        tasks: [{ title: 'Sacar el pasaporte' }, { title: 'Vender el carro' }],
+      })
+    ).json()) as AddTasksResponse
+    const [pasaporte, carro] = added.results.map((result) => result.task.id)
+    await call(ana, 'PATCH', `/tasks/${pasaporte}`, { done: true })
+    await call(luis, 'PATCH', `/tasks/${carro}`, { done: true })
+    const people = async () => {
+      const res = await test.app.request('/api/household', { headers: { cookie: ana } })
+      const body = (await res.json()) as HouseholdSnapshot
+      return body.tasks.map((task) => [
+        task.title,
+        task.createdBy,
+        task.doneBy,
+        task.doneAt !== null,
+      ])
+    }
+    expect(await people()).toEqual([
+      ['Sacar el pasaporte', 'Luis', 'Ana', true],
+      ['Vender el carro', 'Luis', 'Luis', true],
+    ])
+
+    // The owner deletes Luis's account (README recipe): what he did stays, without his name.
+    await test.sql.query('DELETE FROM users WHERE email = $1', ['luis@example.com'])
+    expect(await people()).toEqual([
+      ['Sacar el pasaporte', null, 'Ana', true],
+      ['Vender el carro', null, null, true],
+    ])
   })
 
   it('never takes the copy of the old household for the new one', async () => {

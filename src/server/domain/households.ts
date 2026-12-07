@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { DEFAULT_HOUSEHOLD_NAME, type HouseholdSnapshot, type Member } from '../../shared/household'
 import type { Sql } from '../sql'
+import { tasksOf } from './tasks'
 
 /** A fresh invitation code: 12 random bytes in base64url (16 characters, 96 bits). */
 export function newInviteCode(): string {
@@ -79,7 +80,7 @@ export class Households {
           timezone: row.timezone,
         },
         members,
-        tasks: [],
+        tasks: await tasksOf(tx, householdId),
       }
     })
   }

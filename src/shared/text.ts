@@ -21,3 +21,36 @@ export function hasControlCharacters(text: string): boolean {
 export function hasVisibleCharacters(text: string): boolean {
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(text)
 }
+
+/** Lowercase, without accents or signs, single spaces: «¡Pasaportes, ya!» → «pasaportes ya». */
+export function plainText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+/**
+ * When two titles are the same task: «Sacar el pasaporte» and «sacar el
+ * PASAPORTE.» Two pending tasks of a household never share it. Empty when the
+ * title has no letters or digits.
+ */
+export function titleKey(title: string): string {
+  return plainText(title)
+}
+
+/** The first letter in capitals: «vender el carro» → «Vender el carro». */
+export function capitalize(text: string): string {
+  const first = text.codePointAt(0)
+  if (first === undefined) return text
+  const letter = String.fromCodePoint(first)
+  return letter.toUpperCase() + text.slice(letter.length)
+}
+
+/** At most `max` characters (code points), without cutting one in half. */
+export function truncate(text: string, max: number): string {
+  const chars = [...text]
+  return chars.length <= max ? text : chars.slice(0, max).join('').trimEnd()
+}

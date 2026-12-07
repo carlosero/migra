@@ -3,8 +3,11 @@ import { PGlite, type PGliteInterface } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import type { Hono } from 'hono'
 import { beforeAll, onTestFinished } from 'vitest'
+import type { SessionInfo } from '../shared/api'
 import { createApp } from './app'
+import { hashPassword } from './auth'
 import { loadConfig } from './config'
+import { Accounts } from './domain/accounts'
 import { type AuthLimiters, defaultAuthLimiters } from './limits'
 import { migrate } from './migrations'
 import type { AppEnv } from './routes/auth'
@@ -148,6 +151,35 @@ export async function makeTestApp(options: TestAppOptions = {}): Promise<TestApp
   return { app, sql, limiters, clock, register, login }
 }
 
+/**
+ * Creates an account inside an existing household (as joining with an
+ * invitation does) and returns its session cookie.
+ */
+export async function addMember(
+  test: TestApp,
+  householdId: string,
+  account: NewTestAccount = {},
+): Promise<string> {
+  const email = account.email ?? 'luis@example.com'
+  const password = account.password ?? TEST_PASSWORD
+  const passwordHash = await hashPassword(password, TEST_BCRYPT_COST)
+  const accounts = new Accounts(test.sql, () => test.clock.now)
+  const created = await accounts.createInHousehold(
+    { name: account.name ?? 'Luis', email, passwordHash },
+    householdId,
+  )
+  if (created === 'email_taken') throw new Error(`${email} already has an account`)
+  return test.login(email, password)
+}
+
+/** The household of the account behind a session cookie. */
+export async function householdOf(app: Hono<AppEnv>, cookie: string): Promise<string> {
+  const res = await app.request('/api/auth/session', { headers: { cookie } })
+  const { user } = (await res.json()) as SessionInfo
+  if (!user) throw new Error('no session behind that cookie')
+  return user.householdId
+}
+
 /** "migra_session=…" from a response's Set-Cookie, ready for a Cookie header. */
 export function sessionCookie(res: Response): string {
   const header = res.headers.get('set-cookie') ?? ''
@@ -280,4 +312,25 @@ export async function insertTask(
     ),
   )
   return row.id
+}
+
+/**
+ * Fills a household quickly: `count` pending tasks («Pendiente 1»,
+ * «Pendiente 2»…) written straight to the database and numbered as the
+ * household would number them, moving its next number on.
+ */
+export async function seedTasks(sql: Sql, householdId: string, count: number): Promise<void> {
+  const { first } = only(
+    await sql.query<{ first: number }>(
+      `UPDATE households SET next_number = next_number + $2::int WHERE id = $1
+       RETURNING next_number - $2::int AS first`,
+      [householdId, count],
+    ),
+  )
+  await sql.query(
+    `INSERT INTO tasks (id, household_id, number, title, title_key, topic)
+     SELECT gen_random_uuid(), $1, n, 'Pendiente ' || n, 'pendiente ' || n, 'other'
+       FROM generate_series($2::int, $3::int) AS n`,
+    [householdId, first, first + count - 1],
+  )
 }

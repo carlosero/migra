@@ -12,6 +12,18 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: ReactNode
 }
 
+/** The classes of a button, for a link that looks like one. */
+export function buttonClass({
+  variant = 'secondary',
+  size = 'md',
+  block,
+  className,
+}: Pick<ButtonProps, 'variant' | 'size' | 'block' | 'className'> = {}): string {
+  return [styles.button, styles[variant], styles[size], block ? styles.block : null, className]
+    .filter(Boolean)
+    .join(' ')
+}
+
 export function Button({
   variant = 'secondary',
   size = 'md',
@@ -22,17 +34,8 @@ export function Button({
   type = 'button',
   ...rest
 }: ButtonProps) {
-  const classes = [
-    styles.button,
-    styles[variant],
-    styles[size],
-    block ? styles.block : null,
-    className,
-  ]
-    .filter(Boolean)
-    .join(' ')
   return (
-    <button type={type} className={classes} {...rest}>
+    <button type={type} className={buttonClass({ variant, size, block, className })} {...rest}>
       {icon ? (
         <span className={styles.icon} aria-hidden="true">
           {icon}

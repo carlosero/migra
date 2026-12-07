@@ -26,13 +26,13 @@ function renderBoard(
   const server = fakeHouseholdServer(tasks)
   const api = mockApi({ ...server.routes, ...change(server.routes) })
   useSession.setState({ status: 'authenticated', user: ANA })
-  render(
+  const { unmount } = render(
     <>
       <Board />
       <Toaster />
     </>,
   )
-  return { server, api }
+  return { server, api, unmount }
 }
 
 /** The row of a task, by the name of its circle. */
@@ -181,12 +181,23 @@ describe('the list', () => {
     expect(server.state.tasks.find((task) => task.number === 1)?.title).toBe('Vender el carro')
   })
 
-  it('invites to write the first task in an empty household', async () => {
+  it('invites to write the first task in an empty household, to invite and to connect Claude', async () => {
     renderBoard()
     expect(
       await screen.findByRole('heading', { name: 'Aquí va todo lo de la mudanza' }),
     ).toBeVisible()
     expect(screen.queryByText(/hechos$/)).toBeNull()
+    expect(screen.getByRole('link', { name: 'Invitar a tu pareja' })).toHaveAttribute(
+      'href',
+      '/ajustes#hogar',
+    )
+    expect(screen.getByRole('link', { name: 'Conectar Claude' })).toHaveAttribute(
+      'href',
+      '/ajustes#claude',
+    )
+    // Nothing to see another way, search or filter yet.
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Por fecha' })).toBeNull()
   })
 
   it('says when the list cannot be loaded, and tries again', async () => {
@@ -389,5 +400,190 @@ describe('the list by topic', () => {
     await userEvent.keyboard('{Enter}')
     expect(within(sheet).queryByRole('button', { name: 'Quitar #e' })).toBeNull()
     expect(within(sheet).getByRole('textbox', { name: 'Etiquetas' })).toHaveFocus()
+  })
+})
+
+describe('views, search and labels', () => {
+  beforeEach(() => {
+    // Monday 7 December 2026, at noon (only the date: timers stay real).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T12:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const regionNames = () =>
+    screen.getAllByRole('region').map((region) => region.getAttribute('aria-labelledby'))
+  const checksIn = (region: HTMLElement) =>
+    within(region)
+      .queryAllByRole('checkbox')
+      .map((check) => check.getAttribute('aria-label'))
+
+  it('shows by date only what is pending, with its topic; «Sin fecha» folded; and remembers the view', async () => {
+    const tasks = [
+      makeTask(1, 'Certificado de salud de los perros', { topic: 'pets', dueDate: '2026-12-05' }),
+      makeTask(2, 'Vacunas de los perros', { topic: 'pets', dueDate: '2026-12-07' }),
+      makeTask(3, 'Renovar los pasaportes', { topic: 'legal', dueDate: '2026-12-13' }),
+      makeTask(4, 'Vender el carro', { topic: 'selling', dueDate: '2026-12-14' }),
+      makeTask(5, 'Comprar un colchón', { topic: 'shopping' }),
+      makeTask(6, 'Sacar las actas', { topic: 'legal', doneAt: '2026-12-05T10:00:00.000Z' }),
+      makeTask(7, 'Pagar la renta', { topic: 'money', dueDate: '2026-12-13', important: true }),
+    ]
+    const { unmount } = renderBoard(tasks)
+    await screen.findByRole('checkbox', { name: '#5 Comprar un colchón' })
+    expect(screen.getByRole('button', { name: 'Por tema' })).toHaveAttribute('aria-pressed', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Por fecha' }))
+    expect(screen.getByRole('button', { name: 'Por fecha' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(regionNames()).toEqual([
+      'fecha-overdue',
+      'fecha-today',
+      'fecha-week',
+      'fecha-later',
+      'fecha-none',
+    ])
+    expect(checksIn(screen.getByRole('region', { name: 'Atrasados · 1' }))).toEqual([
+      '#1 Certificado de salud de los perros',
+    ])
+    expect(checksIn(screen.getByRole('region', { name: 'Hoy · 1' }))).toEqual([
+      '#2 Vacunas de los perros',
+    ])
+    // To Sunday; on the same day, the important first.
+    expect(checksIn(screen.getByRole('region', { name: 'Esta semana · 2' }))).toEqual([
+      '#7 Pagar la renta',
+      '#3 Renovar los pasaportes',
+    ])
+    expect(checksIn(screen.getByRole('region', { name: 'Más adelante · 1' }))).toEqual([
+      '#4 Vender el carro',
+    ])
+    expect(rowOf('#1 Certificado de salud de los perros')).toHaveTextContent('Mascotas')
+    expect(rowOf('#4 Vender el carro')).toHaveTextContent('Ventas')
+    // What is done is not there.
+    expect(screen.queryByRole('checkbox', { name: '#6 Sacar las actas' })).toBeNull()
+
+    const noDate = screen.getByRole('button', { name: 'Sin fecha · 1' })
+    expect(noDate).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('checkbox', { name: '#5 Comprar un colchón' })).toBeNull()
+    await userEvent.click(noDate)
+    expect(noDate).toHaveAttribute('aria-expanded', 'true')
+    expect(rowOf('#5 Comprar un colchón')).toHaveTextContent('Compras')
+
+    // The next time, on this device, it opens by date.
+    unmount()
+    useTasks.getState().reset()
+    renderBoard(tasks)
+    await screen.findByRole('checkbox', { name: '#4 Vender el carro' })
+    expect(screen.getByRole('button', { name: 'Por fecha' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('finds by number and by words without accents, also what is done', async () => {
+    renderBoard([
+      makeTask(1, 'Apostillar los títulos', {
+        topic: 'legal',
+        doneAt: '2026-12-05T10:00:00.000Z',
+        doneBy: 'Luis',
+      }),
+      makeTask(2, 'Pagar 12 meses de seguro', { topic: 'money' }),
+      makeTask(12, 'Vender el carro', { topic: 'selling', notes: 'Preguntar al vecino' }),
+    ])
+    await screen.findByRole('checkbox', { name: '#12 Vender el carro' })
+
+    const open = screen.getByRole('button', { name: 'Buscar' })
+    await userEvent.click(open)
+    expect(open).toHaveAttribute('aria-expanded', 'true')
+    const search = screen.getByRole('searchbox', { name: 'Buscar' })
+    expect(search).toHaveFocus()
+
+    await userEvent.type(search, '#12')
+    expect(
+      screen.getAllByRole('checkbox').map((check) => check.getAttribute('aria-label')),
+    ).toEqual(['#12 Vender el carro'])
+
+    await userEvent.clear(search)
+    await userEvent.type(search, 'TITULOS')
+    expect(screen.getByRole('checkbox', { name: '#1 Apostillar los títulos' })).toBeChecked()
+    // Its progress, of the whole topic, is not said while searching.
+    expect(screen.getByRole('heading', { name: 'Legal · 0' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Hechos/ })).toBeNull()
+
+    await userEvent.clear(search)
+    await userEvent.type(search, 'vecino')
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+
+    await userEvent.clear(search)
+    await userEvent.type(search, 'mudanza')
+    expect(screen.getByText('Nada coincide.')).toBeVisible()
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(open).toHaveFocus()
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Hechos · 1 (Legal)' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
+  it('shows only what has a label touched, in both views, until the filter goes', async () => {
+    renderBoard([
+      makeTask(1, 'Renovar los pasaportes', { topic: 'legal', labels: ['urgente'] }),
+      makeTask(2, 'Vender el carro', { topic: 'selling', labels: ['Acá'] }),
+      makeTask(3, 'Pagar la renta', { topic: 'money', labels: ['URGENTE'], dueDate: '2026-12-09' }),
+    ])
+    await screen.findByRole('checkbox', { name: '#2 Vender el carro' })
+
+    await userEvent.click(
+      within(rowOf('#3 Pagar la renta')).getByRole('button', { name: 'Ver solo #URGENTE' }),
+    )
+    expect(
+      screen.getAllByRole('checkbox').map((check) => check.getAttribute('aria-label')),
+    ).toEqual(['#1 Renovar los pasaportes', '#3 Pagar la renta'])
+    // As the household wrote it first.
+    const chip = screen.getByRole('button', { name: 'Quitar el filtro #urgente' })
+    expect(chip).toHaveFocus()
+    expect(screen.getByText('Solo #URGENTE')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Por fecha' }))
+    expect(checksIn(screen.getByRole('region', { name: 'Esta semana · 1' }))).toEqual([
+      '#3 Pagar la renta',
+    ])
+    // Filtering, «Sin fecha» is open.
+    expect(checksIn(screen.getByRole('region', { name: 'Sin fecha · 1' }))).toEqual([
+      '#1 Renovar los pasaportes',
+    ])
+
+    await userEvent.click(chip)
+    expect(screen.queryByRole('button', { name: /Quitar el filtro/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Buscar' })).toHaveFocus()
+    expect(screen.getByText('Sin filtro')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sin fecha · 2' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
+  it('leaves the search and the filter when adding, to show what was added', async () => {
+    renderBoard([makeTask(1, 'Renovar los pasaportes', { topic: 'legal', labels: ['urgente'] })])
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver solo #urgente' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Por fecha' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Buscar' }))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'pasaportes')
+
+    await userEvent.type(addField(), 'llamar al banco{Enter}')
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Quitar el filtro/ })).toBeNull()
+    // In «Sin fecha», which opens to show it.
+    expect(checksIn(screen.getByRole('region', { name: 'Sin fecha · 2' }))).toContain(
+      '#2 Llamar al banco',
+    )
   })
 })

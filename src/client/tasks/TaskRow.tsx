@@ -1,6 +1,7 @@
 import { type CSSProperties, type MouseEvent, memo } from 'react'
 import { dateGroup, dueLabel, shortDay } from '../../shared/dates'
 import type { Task } from '../../shared/task'
+import { topicLabel } from '../../shared/topics'
 import { taskName } from './describe'
 import styles from './Tasks.module.css'
 
@@ -14,6 +15,10 @@ interface TaskRowProps {
   /** `viaKeyboard`: the row will leave its place, so the focus has to go somewhere. */
   onToggle: (task: Task, viaKeyboard: boolean) => void
   onOpen: (task: Task) => void
+  /** A label touched: the list shows only what has it. */
+  onLabel: (label: string) => void
+  /** «Por fecha»: the row says its topic, which no heading does. */
+  showTopic?: boolean
 }
 
 /** Its date as the row says it: in the warning colour if it is late (with the word too). */
@@ -33,11 +38,13 @@ export const TaskRow = memo(function TaskRow({
   flash,
   onToggle,
   onOpen,
+  onLabel,
+  showTopic = false,
 }: TaskRowProps) {
   const done = task.doneAt !== null
   const classes = [styles.row, done ? styles.done : null, flash ? styles.flash : null]
   const topic = { '--c': `var(--${task.topic})` } as CSSProperties
-  const meta = done || task.dueDate !== null || task.labels.length > 0
+  const meta = showTopic || done || task.dueDate !== null || task.labels.length > 0
   return (
     <div className={classes.filter(Boolean).join(' ')} style={topic} data-task={task.id}>
       {/* biome-ignore lint/a11y/useSemanticElements: a round 50px target that draws its own circle, as in the reference design */}
@@ -72,11 +79,23 @@ export const TaskRow = memo(function TaskRow({
         </button>
         {meta ? (
           <div className={styles.meta}>
+            {showTopic ? (
+              <span className={styles.topicName}>
+                <span className={styles.dot} />
+                {topicLabel(task.topic)}
+              </span>
+            ) : null}
             {task.dueDate !== null && !done ? <Due date={task.dueDate} today={today} /> : null}
             {task.labels.map((label) => (
-              <span key={label} className={styles.chip}>
+              <button
+                key={label}
+                type="button"
+                className={styles.chip}
+                aria-label={`Ver solo #${label}`}
+                onClick={() => onLabel(label)}
+              >
                 #{label}
-              </span>
+              </button>
             ))}
             {task.doneAt !== null ? (
               <span>

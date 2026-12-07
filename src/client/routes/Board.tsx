@@ -7,20 +7,30 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useLocation } from 'wouter'
+import { Link, useLocation } from 'wouter'
 import { todayIn } from '../../shared/dates'
+import { labelKey } from '../../shared/labels'
 import type { Task } from '../../shared/task'
 import { type TopicId, topicLabel } from '../../shared/topics'
 import { useSession } from '../session'
+import { type ListView, savedView, saveView } from '../storage'
 import { AddForm } from '../tasks/AddForm'
 import { taskName } from '../tasks/describe'
 import { useTasks } from '../tasks/store'
 import { TaskRow } from '../tasks/TaskRow'
 import { TaskSheet } from '../tasks/TaskSheet'
 import tasksStyles from '../tasks/Tasks.module.css'
-import { byTopic, type TopicSection } from '../tasks/views'
-import { Button } from '../ui/Button'
-import { ChevronIcon, MoreIcon } from '../ui/icons'
+import {
+  byDate,
+  byTopic,
+  type DateSection,
+  filterTasks,
+  householdLabels,
+  isFiltering,
+  type TopicSection,
+} from '../tasks/views'
+import { Button, buttonClass } from '../ui/Button'
+import { ChevronIcon, CloseIcon, MoreIcon, SearchIcon } from '../ui/icons'
 import { Menu } from '../ui/Menu'
 import { showToast } from '../ui/toast'
 import { useDocumentTitle } from '../useDocumentTitle'
@@ -66,6 +76,14 @@ function EmptyBoard() {
         Escribe arriba lo primero que haya que hacer: una línea, un pendiente. La lista lo ordena
         sola por temas.
       </p>
+      <div className={styles.emptyActions}>
+        <Link href="/ajustes#hogar" className={buttonClass()}>
+          Invitar a tu pareja
+        </Link>
+        <Link href="/ajustes#claude" className={buttonClass()}>
+          Conectar Claude
+        </Link>
+      </div>
       <p>
         O pídeselo a Claude: <q>apunta vender el carro y comprar los pasajes</q>.
       </p>
@@ -136,6 +154,8 @@ interface AfterChange {
   index?: number
   /** Or the title of this task (its sheet just closed, and it may have moved). */
   title?: string
+  /** Or the chip of the label chosen, above the list. */
+  filter?: true
   /** The row to bring into view. */
   reveal?: string
 }
@@ -147,12 +167,16 @@ function topicColor(topic: TopicId): CSSProperties {
 interface TopicProps {
   section: TopicSection
   open: boolean
+  /** Searching: what is done and matches is shown, without folding. */
+  searching: boolean
+  /** Searching or with a label: the progress, of the whole topic, is left out. */
+  filtering: boolean
   onFold: (topic: TopicId) => void
   row: (task: Task) => ReactNode
 }
 
 /** A topic: its colour, what is left, its progress, and what is done folded at the end. */
-function Topic({ section, open, onFold, row }: TopicProps) {
+function Topic({ section, open, searching, filtering, onFold, row }: TopicProps) {
   const { topic, label, pending, done } = section
   const total = pending.length + done.length
   const heading = `tema-${topic}`
@@ -161,14 +185,22 @@ function Topic({ section, open, onFold, row }: TopicProps) {
       <h2 id={heading}>
         <span className={tasksStyles.dot} />
         {label} <span className={tasksStyles.count}>· {pending.length}</span>
-        <span className={tasksStyles.frac}>
-          <span aria-hidden="true">{`${done.length}/${total}`}</span>
-          <span className="sr-only">{`, ${done.length} de ${total} hechos`}</span>
-        </span>
+        {filtering ? null : (
+          <span className={tasksStyles.frac}>
+            <span aria-hidden="true">{`${done.length}/${total}`}</span>
+            <span className="sr-only">{`, ${done.length} de ${total} hechos`}</span>
+          </span>
+        )}
       </h2>
       <div className={tasksStyles.card}>
         {pending.map(row)}
-        {done.length > 0 ? (
+        {done.length > 0 && searching ? (
+          <>
+            <p className={tasksStyles.fold}>{`Hechos · ${done.length}`}</p>
+            {done.map(row)}
+          </>
+        ) : null}
+        {done.length > 0 && !searching ? (
           <>
             <button
               type="button"
@@ -183,6 +215,46 @@ function Topic({ section, open, onFold, row }: TopicProps) {
           </>
         ) : null}
       </div>
+    </section>
+  )
+}
+
+interface DateGroupProps {
+  section: DateSection
+  /** «Sin fecha» goes folded: whether it is open. */
+  open: boolean
+  /** Filtering: «Sin fecha» is shown, without folding. */
+  filtering: boolean
+  onFold: () => void
+  row: (task: Task) => ReactNode
+}
+
+/** A group of «Por fecha»: «Atrasados», «Hoy», «Esta semana», «Más adelante» or «Sin fecha». */
+function DateGroup({ section, open, filtering, onFold, row }: DateGroupProps) {
+  const { group, label, tasks } = section
+  const heading = `fecha-${group}`
+  const folds = group === 'none' && !filtering
+  const classes = [tasksStyles.section, group === 'overdue' ? tasksStyles.overdue : null]
+  return (
+    <section className={classes.filter(Boolean).join(' ')} aria-labelledby={heading}>
+      <h2 id={heading}>
+        {folds ? (
+          <button
+            type="button"
+            className={tasksStyles.foldHeading}
+            aria-expanded={open}
+            onClick={onFold}
+          >
+            <ChevronIcon open={open} />
+            {label} <span className={tasksStyles.count}>· {tasks.length}</span>
+          </button>
+        ) : (
+          <>
+            {label} <span className={tasksStyles.count}>· {tasks.length}</span>
+          </>
+        )}
+      </h2>
+      {folds && !open ? null : <div className={tasksStyles.card}>{tasks.map(row)}</div>}
     </section>
   )
 }
@@ -203,17 +275,42 @@ export function Board() {
   const hasCopy = useTasks((s) => s.base !== null)
   const timeZone = useTasks((s) => s.base?.household.timezone ?? 'UTC')
   const today = todayIn(timeZone)
-  const sections = useMemo(() => byTopic(tasks), [tasks])
   const doneCount = useMemo(() => tasks.filter((task) => task.doneAt !== null).length, [tasks])
 
-  // The topics whose «Hechos» are open.
+  // By topic or by date, as chosen last on this device.
+  const [view, setView] = useState<ListView>(savedView)
+  const viewNow = useRef(view)
+  viewNow.current = view
+  const [searching, setSearching] = useState(false)
+  const [query, setQuery] = useState('')
+  // The label chosen, by its labelKey.
+  const [label, setLabel] = useState<string | null>(null)
+  const labels = useMemo(() => householdLabels(tasks), [tasks])
+  // As the household writes it; null once no task has it, and then it does not filter.
+  const chosen =
+    label === null ? null : (labels.find((candidate) => labelKey(candidate) === label) ?? null)
+  const filter = useMemo(
+    () => ({ query, label: chosen === null ? null : label }),
+    [query, label, chosen],
+  )
+  const filtering = isFiltering(filter)
+  const searchingFor = query.trim() !== ''
+  const shown = useMemo(() => filterTasks(tasks, filter), [tasks, filter])
+  const sections = useMemo(() => byTopic(shown), [shown])
+  const dateSections = useMemo(() => byDate(shown, today), [shown, today])
+
+  // The topics whose «Hechos» are open, and whether «Sin fecha» is.
   const [openDone, setOpenDone] = useState<ReadonlySet<TopicId>>(() => new Set())
+  const [openNoDate, setOpenNoDate] = useState(false)
   const [sheetId, setSheetId] = useState<string | null>(null)
   const sheetTask = sheetId ? (tasks.find((task) => task.id === sheetId) ?? null) : null
   const { flashing, flash } = useFlash()
   const { message, announce } = useAnnouncer()
   const list = useRef<HTMLDivElement>(null)
   const after = useRef<AfterChange | null>(null)
+  const searchButton = useRef<HTMLButtonElement>(null)
+  const searchField = useRef<HTMLInputElement>(null)
+  const filterChip = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (account) useTasks.getState().open(account)
@@ -225,11 +322,24 @@ export function Board() {
     if (sheetId && !sheetTask) setSheetId(null)
   }, [sheetId, sheetTask])
 
+  // No task has the label chosen any more: it stops filtering.
+  useEffect(() => {
+    if (label !== null && chosen === null) setLabel(null)
+  }, [label, chosen])
+
+  useEffect(() => {
+    if (searching) searchField.current?.focus()
+  }, [searching])
+
   // Once the list shows a change: the focus, and what has to be seen.
   useEffect(() => {
     const wanted = after.current
     if (!wanted) return
     after.current = null
+    if (wanted.filter) {
+      filterChip.current?.focus()
+      return
+    }
     const all = checks(list.current)
     // The element of a task marked with `data-<name>`.
     const find = (name: 'task' | 'title', id: string) =>
@@ -250,6 +360,17 @@ export function Board() {
     target?.focus({ preventScroll: !wanted.reveal })
   })
 
+  /** Where a task is now, open: its «Hechos» if it is done, «Sin fecha» if it has no date. */
+  const unfold = useCallback((task: Task) => {
+    if (task.doneAt !== null) {
+      setOpenDone((current) =>
+        current.has(task.topic) ? current : new Set(current).add(task.topic),
+      )
+    } else if (task.dueDate === null && viewNow.current === 'date') {
+      setOpenNoDate(true)
+    }
+  }, [])
+
   const add = useCallback(
     (text: string): boolean => {
       const feedback = useTasks.getState().add(text)
@@ -262,7 +383,13 @@ export function Board() {
       const added = feedback.filter((entry) => entry.outcome === 'added')
       const there = feedback.filter((entry) => entry.outcome === 'unchanged')
       flash(feedback.map((entry) => entry.id))
+      // What was added is seen: the search and the filter go.
+      setSearching(false)
+      setQuery('')
+      setLabel(null)
       const last = feedback.at(-1)
+      const lastTask = last && tasksNow.find((task) => task.id === last.id)
+      if (lastTask) unfold(lastTask)
       if (last) after.current = { reveal: last.id }
 
       const said: string[] = []
@@ -282,7 +409,7 @@ export function Board() {
       announce(said.join('. '))
       return true
     },
-    [announce, flash],
+    [announce, flash, unfold],
   )
 
   const undoDone = useCallback(
@@ -291,11 +418,12 @@ export function Board() {
       if (!task || task.doneAt === null) return
       const now = useTasks.getState().toggle(id)
       if (!now || now.doneAt !== null) return
+      unfold(now)
       flash([id])
       after.current = { focus: id, reveal: id }
       announce(`${taskName(now)}: pendiente otra vez`)
     },
-    [announce, flash],
+    [announce, flash, unfold],
   )
 
   const toggle = useCallback(
@@ -325,17 +453,13 @@ export function Board() {
         // Its row may have moved (another topic, now important…): the focus follows it.
         after.current = { title: sheetId, ...(changed ? { reveal: sheetId } : {}) }
         if (changed) flash([sheetId])
-        // Something done moved to another topic: its «Hechos» open, to see it there.
+        // It may have gone where things are folded (another topic, now without a date).
         const task = useTasks.getState().tasks.find((candidate) => candidate.id === sheetId)
-        if (task && task.doneAt !== null) {
-          setOpenDone((current) =>
-            current.has(task.topic) ? current : new Set(current).add(task.topic),
-          )
-        }
+        if (task) unfold(task)
       }
       setSheetId(null)
     },
-    [flash, sheetId],
+    [flash, sheetId, unfold],
   )
 
   const fold = useCallback((topic: TopicId) => {
@@ -358,17 +482,44 @@ export function Board() {
         label: 'Deshacer',
         onAction: () => {
           useTasks.getState().restore(removed)
-          if (removed.doneAt !== null) setOpenDone((current) => new Set(current).add(removed.topic))
+          unfold(removed)
           flash([removed.id])
           after.current = { focus: removed.id, reveal: removed.id }
           announce(`${taskName(removed)}: vuelve a la lista`)
         },
       })
     },
-    [announce, flash],
+    [announce, flash, unfold],
   )
 
-  const row = (task: Task) => (
+  const chooseView = (next: ListView) => {
+    setView(next)
+    saveView(next)
+  }
+
+  const closeSearch = () => {
+    setSearching(false)
+    setQuery('')
+    searchButton.current?.focus()
+  }
+
+  const chooseLabel = useCallback(
+    (name: string) => {
+      setLabel(labelKey(name))
+      after.current = { filter: true }
+      announce(`Solo #${name}`)
+    },
+    [announce],
+  )
+
+  const clearLabel = () => {
+    setLabel(null)
+    searchButton.current?.focus()
+    announce('Sin filtro')
+  }
+
+  // «Por fecha» rows say their topic.
+  const rows = (showTopic: boolean) => (task: Task) => (
     <TaskRow
       key={task.id}
       task={task}
@@ -377,6 +528,8 @@ export function Board() {
       flash={flashing.has(task.id)}
       onToggle={toggle}
       onOpen={open}
+      onLabel={chooseLabel}
+      showTopic={showTopic}
     />
   )
 
@@ -396,17 +549,102 @@ export function Board() {
     )
   } else if (tasks.length === 0) {
     content = <EmptyBoard />
-  } else {
+  } else if (view === 'topic' && sections.length > 0) {
     content = sections.map((section) => (
       <Topic
         key={section.topic}
         section={section}
         open={openDone.has(section.topic)}
+        searching={searchingFor}
+        filtering={filtering}
         onFold={fold}
-        row={row}
+        row={rows(false)}
       />
     ))
+  } else if (view === 'date' && dateSections.length > 0) {
+    content = dateSections.map((section) => (
+      <DateGroup
+        key={section.group}
+        section={section}
+        open={openNoDate}
+        filtering={filtering}
+        onFold={() => setOpenNoDate((current) => !current)}
+        row={rows(true)}
+      />
+    ))
+  } else {
+    content = (
+      <p className={tasksStyles.nothing} role="status">
+        {filtering ? 'Nada coincide.' : 'No queda nada pendiente.'}
+      </p>
+    )
   }
+
+  const toolbar = (
+    <>
+      <div className={styles.toolbar}>
+        <fieldset className={styles.tabs}>
+          <legend className="sr-only">Vista</legend>
+          <button type="button" aria-pressed={view === 'topic'} onClick={() => chooseView('topic')}>
+            Por tema
+          </button>
+          <button type="button" aria-pressed={view === 'date'} onClick={() => chooseView('date')}>
+            Por fecha
+          </button>
+        </fieldset>
+        <button
+          ref={searchButton}
+          type="button"
+          className={styles.iconButton}
+          aria-label="Buscar"
+          aria-expanded={searching}
+          aria-controls="buscar"
+          onClick={() => (searching ? closeSearch() : setSearching(true))}
+        >
+          <SearchIcon />
+        </button>
+      </div>
+      <div id="buscar" className={styles.search} hidden={!searching}>
+        <input
+          ref={searchField}
+          type="search"
+          value={query}
+          placeholder="Título, notas, #etiqueta o #12"
+          aria-label="Buscar"
+          autoComplete="off"
+          enterKeyHint="search"
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            closeSearch()
+          }}
+        />
+        <button
+          type="button"
+          className={styles.iconButton}
+          aria-label="Cerrar la búsqueda"
+          onClick={closeSearch}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+      {chosen !== null ? (
+        <div className={styles.filters}>
+          <button
+            ref={filterChip}
+            type="button"
+            className={styles.chipOn}
+            aria-label={`Quitar el filtro #${chosen}`}
+            onClick={clearLabel}
+          >
+            #{chosen}
+            <CloseIcon size={14} />
+          </button>
+        </div>
+      ) : null}
+    </>
+  )
 
   return (
     <main className={styles.page}>
@@ -423,6 +661,7 @@ export function Board() {
       </header>
       {tasks.length > 0 ? <Progress done={doneCount} total={tasks.length} /> : null}
       <AddForm onAdd={add} />
+      {tasks.length > 0 ? toolbar : null}
       <div ref={list}>{content}</div>
       <p className="sr-only" aria-live="polite">
         <span key={message.count}>{message.text}</span>

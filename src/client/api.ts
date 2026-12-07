@@ -1,6 +1,9 @@
 import type {
   ApiErrorBody,
   ApiErrorCode,
+  InviteCodeResponse,
+  InviteInfo,
+  JoinResponse,
   LoginBody,
   RegisterBody,
   SessionInfo,
@@ -135,6 +138,18 @@ export const householdApi = {
   },
   /** A new name for the account: how the household sees you. */
   updateMe: (name: string) => request<UpdateMeResponse>('PATCH', '/me', { name }),
+  /** The code of the invitation link. */
+  invite: () => request<InviteCodeResponse>('GET', '/household/invite'),
+  /** «Cambiar el enlace»: the one before stops working. */
+  changeInvite: () => request<InviteCodeResponse>('POST', '/household/invite'),
+}
+
+const invitePath = (code: string) => `/invites/${encodeURIComponent(code)}`
+
+export const invitesApi = {
+  /** Whose household it is, and what it would do with this session. */
+  view: (code: string) => request<InviteInfo>('GET', invitePath(code)),
+  join: (code: string) => request<JoinResponse>('POST', `${invitePath(code)}/join`),
 }
 
 const taskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`

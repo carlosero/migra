@@ -35,6 +35,8 @@
 
 .group {
   margin-top: 22px;
+  /* Reached from a link (#hogar): not under the top edge. */
+  scroll-margin-top: 12px;
 }
 
 .groupTitle {
@@ -96,6 +98,24 @@
   color: var(--ink-2);
   font-size: var(--text-md);
   line-height: 1.45;
+}
+
+/* «Quiénes están», «Enlace de invitación»: what a line holds. */
+.label {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.action:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .steps {
@@ -176,6 +196,8 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
+  /* One click selects all of it, to copy by hand. */
+  user-select: all;
 }
 
 /* The token, shown once */

@@ -35,6 +35,30 @@
   font-size: var(--text-md);
 }
 
+/* «Te invitaron a», above the name of the household. */
+.eyebrow {
+  margin-top: var(--space-3);
+  color: var(--ink-2);
+  font-size: var(--text-base);
+}
+
+.eyebrow + .title {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.small {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.small strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .card {
   display: flex;
   flex-direction: column;

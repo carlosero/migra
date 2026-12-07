@@ -54,8 +54,10 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
       timezone: 'UTC',
     },
     members: [{ id: 'cuenta-de-ana', name: 'Ana' }],
+    inviteCode: 'invitacion-0001x',
   }
   let ids = 0
+  let codes = 1
 
   const snapshot = (): HouseholdSnapshot => ({
     revision: state.revision,
@@ -72,6 +74,11 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
         return new Response(null, { status: 304, headers: { etag: tag } })
       }
       return jsonResponse(snapshot(), 200, { etag: tag })
+    },
+    'GET /api/household/invite': () => jsonResponse({ code: state.inviteCode }),
+    'POST /api/household/invite': () => {
+      state.inviteCode = `invitacion-${String(++codes).padStart(4, '0')}x`
+      return jsonResponse({ code: state.inviteCode })
     },
     'POST /api/tasks': (init) => {
       const { tasks: entries } = body(init) as { tasks: NewTaskInput[] }

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Redirect, Route, Switch, useLocation } from 'wouter'
 import { setUnauthorizedHandler } from './api'
 import { Board } from './routes/Board'
+import { Join } from './routes/Join'
 import { Login } from './routes/Login'
 import { LoginForm } from './routes/LoginForm'
 import { Register } from './routes/Register'
@@ -68,6 +69,8 @@ export function App() {
       <Switch>
         <Route path="/entrar">{authenticated ? <BackFromLogin /> : <Login />}</Route>
         <Route path="/registro">{authenticated ? <BackFromLogin /> : <Register />}</Route>
+        {/* An invitation opens with a session or without one. */}
+        <Route path="/unirse/:code">{(params) => <Join code={params.code} />}</Route>
         <Route>{authenticated || expired ? <PrivateRoutes /> : <ToLogin />}</Route>
       </Switch>
       <Dialog

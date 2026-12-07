@@ -17,6 +17,8 @@ export interface NewAccountFields {
   name: string
   email: string
   password: string
+  /** The code of an invitation: the account is created in that household. */
+  invite?: string
 }
 
 interface SessionState {

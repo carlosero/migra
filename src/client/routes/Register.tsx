@@ -8,6 +8,7 @@ import {
   PASSWORD_MIN_LENGTH,
 } from '../../shared/account'
 import { ApiError } from '../api'
+import { joinPath } from '../invite'
 import { useSession } from '../session'
 import { AppIcon } from '../ui/AppIcon'
 import { Button } from '../ui/Button'
@@ -42,7 +43,8 @@ export function validateRegistration(
   return errors
 }
 
-function RegisterForm() {
+/** With `invite`, the account is created in the household of that invitation. */
+function RegisterForm({ invite }: { invite: string | null }) {
   const register = useSession((s) => s.register)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -59,7 +61,7 @@ function RegisterForm() {
     if (Object.keys(found).length > 0) return
     setBusy(true)
     try {
-      await register({ name, email, password })
+      await register({ name, email, password, ...(invite ? { invite } : {}) })
     } catch (error) {
       const message = authErrorMessage(error)
       setErrors(
@@ -128,22 +130,35 @@ function RegisterForm() {
   )
 }
 
-/** «Crear cuenta»: your name, the email as the user name, and no email is ever sent. */
+/**
+ * «Crear cuenta»: your name, the email as the user name, and no email is ever
+ * sent. From an invitation (`?invite=<code>`), into that household, also with
+ * signup closed.
+ */
 export function Register() {
   const signupOpen = useSession((s) => s.signupOpen)
   const search = useSearch()
+  const invite = new URLSearchParams(search).get('invite')
   useDocumentTitle('Crear cuenta')
+  // From an invitation, «Entrar» goes back to it: with an empty household, you can join.
+  const login = invite
+    ? `/entrar?next=${encodeURIComponent(joinPath(invite))}`
+    : `/entrar${search ? `?${search}` : ''}`
   return (
     <main className={styles.page}>
       <div className={styles.column}>
         <div className={styles.brand}>
           <AppIcon size={56} />
           <h1 className={styles.title}>Crear cuenta</h1>
-          <p className={styles.lead}>Tu nombre, tu correo y una contraseña. Nada más.</p>
+          <p className={styles.lead}>
+            {invite
+              ? 'Al crearla, entras en el hogar que te invitó.'
+              : 'Tu nombre, tu correo y una contraseña. Nada más.'}
+          </p>
         </div>
         <div className={styles.card}>
-          {signupOpen ? (
-            <RegisterForm />
+          {signupOpen || invite ? (
+            <RegisterForm invite={invite} />
           ) : (
             <p className={styles.notice}>
               Ahora mismo solo se puede crear una cuenta con un enlace de invitación.
@@ -151,7 +166,7 @@ export function Register() {
           )}
         </div>
         <p className={styles.alternative}>
-          ¿Ya tienes cuenta? <Link href={`/entrar${search ? `?${search}` : ''}`}>Entrar</Link>
+          ¿Ya tienes cuenta? <Link href={login}>Entrar</Link>
         </p>
       </div>
     </main>

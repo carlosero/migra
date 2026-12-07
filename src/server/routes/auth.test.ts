@@ -551,6 +551,17 @@ describe('CSRF guard', () => {
     expect(res.status).toBe(403)
   })
 
+  it.each([
+    ['cross-site', 403],
+    ['same-site', 403],
+    ['same-origin', 200],
+    ['none', 200],
+  ])('answers a browser call from %s with %i, even to read', async (site, status) => {
+    const { app } = await makeTestApp()
+    const res = await app.request('/api/auth/session', { headers: { 'sec-fetch-site': site } })
+    expect(res.status).toBe(status)
+  })
+
   it('lets reads through without JSON', async () => {
     const { app } = await makeTestApp()
     const res = await app.request('/api/auth/session', { headers: { origin: 'https://x.example' } })

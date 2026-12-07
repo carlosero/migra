@@ -416,6 +416,20 @@ describe('guessing codes', () => {
     test.clock.now += 15 * 60 * 1000
     expect((await view(test, code, undefined, ip)).status).toBe(200)
   })
+
+  it('never counts what another site makes a browser ask for', async () => {
+    const test = await makeTestApp()
+    const code = await inviteCode(test, await test.register())
+    const ip = '198.51.100.30'
+    // A page elsewhere with a dozen <img src="…/api/invites/<made up>">.
+    for (let i = 0; i < 12; i++) {
+      const res = await test.app.request(`/api/invites/${newInviteCode()}`, {
+        headers: { 'cf-connecting-ip': ip, 'sec-fetch-site': 'cross-site' },
+      })
+      expect(res.status).toBe(403)
+    }
+    expect((await view(test, code, undefined, ip)).status).toBe(200)
+  })
 })
 
 describe('errors', () => {

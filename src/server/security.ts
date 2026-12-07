@@ -42,12 +42,22 @@ export const ROBOTS_TXT = 'User-agent: *\nDisallow: /\n'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+/** What a browser says of where a call to /api comes from: only this app itself. */
+const OWN_SITE = new Set(['same-origin', 'none'])
+
 /**
- * CSRF guard for /api: requests that change data must be JSON (a plain HTML
- * form cannot send that), and a browser Origin must match our Host.
+ * CSRF guard for /api: a browser call from another site (or from another app
+ * of the same domain) is refused, even to read, because a read can count
+ * against a limit (wrong invitation codes) and lock the visitor out. Requests
+ * that change data must be JSON (a plain HTML form cannot send that), and a
+ * browser Origin must match our Host.
  */
 export function csrfGuard(): MiddlewareHandler {
   return async (c, next) => {
+    const site = c.req.header('sec-fetch-site')
+    if (site !== undefined && !OWN_SITE.has(site.toLowerCase())) {
+      return c.json({ error: 'Petición no permitida.', code: 'csrf' }, 403)
+    }
     if (SAFE_METHODS.has(c.req.method)) return next()
 
     const contentType = c.req.header('content-type') ?? ''

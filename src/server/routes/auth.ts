@@ -194,7 +194,8 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
     if (!attempt.allowed) return tooManyAttempts(c, attempt)
     const withInvite = invite === null ? null : deps.limiters.invitesByIp.start(ip, deps.now())
     if (withInvite && !withInvite.allowed) {
-      deps.limiters.signupByIp.finish(ip, deps.now(), true)
+      // Nothing was tried: it does not count as a sign-up.
+      deps.limiters.signupByIp.finish(ip, deps.now(), false)
       return tooManyAttempts(c, withInvite)
     }
     let invalidInvite = false

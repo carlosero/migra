@@ -91,7 +91,10 @@ describe('an invitation without a session', () => {
       'POST /api/auth/register': () => jsonResponse(asLuis, 201),
     })
     await userEvent.click(await screen.findByRole('link', { name: 'Crear cuenta' }))
-    expect(screen.getByText('Al crearla, entras en el hogar que te invitó.')).toBeInTheDocument()
+    // Whose household it is, before writing anything.
+    expect(
+      await screen.findByText('Entras en «Nuestra mudanza», con Ana y 1 persona más.'),
+    ).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Tu nombre'), 'Luis')
     await userEvent.type(screen.getByLabelText('Correo'), LUIS.email)
     await userEvent.type(screen.getByLabelText('Contraseña'), 'una-clave-larga')
@@ -107,9 +110,10 @@ describe('an invitation without a session', () => {
     expect(location.history.at(-1)).toBe('/')
   })
 
-  it('creates it even when sign-up is closed, and says when the link no longer works', async () => {
+  it('creates it even when sign-up is closed, and says if the link stopped working meanwhile', async () => {
     renderAt(`/registro?invite=${CODE}`, {
       'GET /api/auth/session': () => jsonResponse({ ...anonymous, signupOpen: false }),
+      'GET /api/invites/:code': () => jsonResponse(invitation('anonymous')),
       'POST /api/auth/register': () =>
         jsonResponse(
           {
@@ -126,6 +130,50 @@ describe('an invitation without a session', () => {
     await userEvent.type(screen.getByLabelText('Repite la contraseña'), 'una-clave-larga{Enter}')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Este enlace de invitación no vale: puede que lo hayan cambiado. Pide uno nuevo.',
+    )
+  })
+
+  it('says at once when the link of «Crear cuenta» opens nothing', async () => {
+    const { calls } = renderAt('/registro?invite=otro-codigo-0000', {
+      'GET /api/auth/session': () => jsonResponse(anonymous),
+      'GET /api/invites/:code': () =>
+        jsonResponse(
+          {
+            error:
+              'Este enlace de invitación no vale: puede que lo hayan cambiado. Pide uno nuevo.',
+            code: 'invalid_invite',
+          },
+          404,
+        ),
+    })
+    expect(await screen.findByRole('heading', { name: 'Este enlace no vale' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Contraseña')).not.toBeInTheDocument()
+    expect(calls.map((call) => call.key)).not.toContain('POST /api/auth/register')
+  })
+
+  it('does not offer the form for a full household', async () => {
+    renderAt(`/registro?invite=${CODE}`, {
+      'GET /api/auth/session': () => jsonResponse(anonymous),
+      'GET /api/invites/:code': () => jsonResponse({ ...invitation('full'), memberCount: 8 }),
+    })
+    expect(
+      await screen.findByText('«Nuestra mudanza» ya tiene 8 personas, el máximo.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Contraseña')).not.toBeInTheDocument()
+  })
+
+  it('shows the form anyway when the invitation cannot be looked up', async () => {
+    renderAt(`/registro?invite=${CODE}`, {
+      'GET /api/auth/session': () => jsonResponse(anonymous),
+      'GET /api/invites/:code': () => Promise.reject(new TypeError('Failed to fetch')),
+    })
+    expect(
+      await screen.findByText('Al crearla, entras en el hogar que te invitó.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Contraseña')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Entrar' })).toHaveAttribute(
+      'href',
+      `/entrar?next=%2Funirse%2F${CODE}`,
     )
   })
 

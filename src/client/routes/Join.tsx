@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import type { InviteInfo } from '../../shared/api'
-import { ApiError, invitesApi } from '../api'
+import { invitesApi } from '../api'
 import { joinPath } from '../invite'
 import { useSession } from '../session'
 import { useTasks } from '../tasks/store'
@@ -10,6 +10,7 @@ import { Button, buttonClass } from '../ui/Button'
 import { FullPageMessage } from '../ui/FullPageMessage'
 import { showToast } from '../ui/toast'
 import { useDocumentTitle } from '../useDocumentTitle'
+import { useInvitation } from '../useInvitation'
 import styles from './Auth.module.css'
 import { authErrorMessage } from './LoginForm'
 
@@ -22,12 +23,6 @@ export function whoIsThere(first: string, count: number): string {
 
 const ABOUT =
   'Migra es la lista compartida de pendientes de la mudanza: todos los del hogar ven y cambian lo mismo, y Claude puede ayudar.'
-
-type Loaded =
-  | { kind: 'loading' }
-  | { kind: 'ready'; info: InviteInfo }
-  | { kind: 'invalid' }
-  | { kind: 'failed'; message: string }
 
 interface InvitationProps {
   code: string
@@ -155,69 +150,48 @@ function Invitation({ code, info, signedIn }: InvitationProps) {
   )
 }
 
+/** A link that opens nothing: changed, or copied wrong. */
+export function InvalidInvitation({ signedIn }: { signedIn: boolean }) {
+  return (
+    <FullPageMessage
+      title="Este enlace no vale"
+      actions={
+        signedIn ? (
+          <Link href="/" className={buttonClass({ variant: 'primary' })}>
+            Ir a la lista
+          </Link>
+        ) : (
+          <Link href="/entrar" className={buttonClass({ variant: 'primary' })}>
+            Entrar
+          </Link>
+        )
+      }
+    >
+      Puede que lo hayan cambiado o que esté mal copiado. Pide a quien te invitó el enlace de ahora.
+    </FullPageMessage>
+  )
+}
+
 /** One account's look at the invitation: mounted again when the account changes. */
 function JoinAs({ code, signedIn }: { code: string; signedIn: boolean }) {
-  const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' })
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    let current = true
-    if (attempt > 0) setLoaded({ kind: 'loading' })
-    invitesApi.view(code).then(
-      (info) => {
-        if (current) setLoaded({ kind: 'ready', info })
-      },
-      (error: unknown) => {
-        if (!current) return
-        if (error instanceof ApiError && error.code === 'invalid_invite') {
-          setLoaded({ kind: 'invalid' })
-        } else {
-          setLoaded({ kind: 'failed', message: authErrorMessage(error) })
-        }
-      },
-    )
-    return () => {
-      current = false
-    }
-  }, [code, attempt])
-
-  if (loaded.kind === 'loading') return <FullPageMessage busy />
-  if (loaded.kind === 'invalid') {
-    return (
-      <FullPageMessage
-        title="Este enlace no vale"
-        actions={
-          signedIn ? (
-            <Link href="/" className={buttonClass({ variant: 'primary' })}>
-              Ir a la lista
-            </Link>
-          ) : (
-            <Link href="/entrar" className={buttonClass({ variant: 'primary' })}>
-              Entrar
-            </Link>
-          )
-        }
-      >
-        Puede que lo hayan cambiado o que esté mal copiado. Pide a quien te invitó el enlace de
-        ahora.
-      </FullPageMessage>
-    )
-  }
-  if (loaded.kind === 'failed') {
+  const [invitation, retry] = useInvitation(code)
+  if (invitation.kind === 'loading') return <FullPageMessage busy />
+  if (invitation.kind === 'invalid') return <InvalidInvitation signedIn={signedIn} />
+  if (invitation.kind === 'failed') {
     return (
       <FullPageMessage
         title="No se pudo abrir la invitación"
         actions={
-          <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
+          <Button variant="primary" onClick={retry}>
             Reintentar
           </Button>
         }
       >
-        {loaded.message}
+        {invitation.message}
       </FullPageMessage>
     )
   }
-  return <Invitation code={code} info={loaded.info} signedIn={signedIn} />
+  return <Invitation code={code} info={invitation.info} signedIn={signedIn} />
 }
 
 /** «/unirse/<código>»: with or without a session. */

@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { Link, useSearch } from 'wouter'
 import {
   checkEmail,
@@ -12,9 +12,12 @@ import { joinPath } from '../invite'
 import { useSession } from '../session'
 import { AppIcon } from '../ui/AppIcon'
 import { Button } from '../ui/Button'
+import { FullPageMessage } from '../ui/FullPageMessage'
 import { TextField } from '../ui/TextField'
 import { useDocumentTitle } from '../useDocumentTitle'
+import { useInvitation } from '../useInvitation'
 import styles from './Auth.module.css'
+import { InvalidInvitation, whoIsThere } from './Join'
 import { authErrorMessage } from './LoginForm'
 
 interface FieldErrors {
@@ -130,6 +133,61 @@ function RegisterForm({ invite }: { invite: string | null }) {
   )
 }
 
+interface RegisterPageProps {
+  lead: string
+  /** Where «Entrar» goes. */
+  login: string
+  children: ReactNode
+}
+
+function RegisterPage({ lead, login, children }: RegisterPageProps) {
+  return (
+    <main className={styles.page}>
+      <div className={styles.column}>
+        <div className={styles.brand}>
+          <AppIcon size={56} />
+          <h1 className={styles.title}>Crear cuenta</h1>
+          <p className={styles.lead}>{lead}</p>
+        </div>
+        <div className={styles.card}>{children}</div>
+        <p className={styles.alternative}>
+          ¿Ya tienes cuenta? <Link href={login}>Entrar</Link>
+        </p>
+      </div>
+    </main>
+  )
+}
+
+/**
+ * From an invitation: whose household the account goes into, said before
+ * anything is written. A link that opens nothing says so at once.
+ */
+function RegisterWithInvitation({ code }: { code: string }) {
+  const [invitation] = useInvitation(code)
+  // «Entrar» goes back to the invitation: with an empty household, you can join.
+  const login = `/entrar?next=${encodeURIComponent(joinPath(code))}`
+  if (invitation.kind === 'loading') return <FullPageMessage busy />
+  if (invitation.kind === 'invalid') return <InvalidInvitation signedIn={false} />
+  // Without an answer (no connection, too many tries), the form anyway: the server checks.
+  const info = invitation.kind === 'ready' ? invitation.info : null
+  const home = info ? `«${info.householdName}»` : null
+  if (info?.status === 'full') {
+    return (
+      <RegisterPage lead={`Te invitaron a ${home}.`} login={login}>
+        <p className={styles.notice}>{home} ya tiene 8 personas, el máximo.</p>
+      </RegisterPage>
+    )
+  }
+  const lead = info
+    ? `Entras en ${home}, con ${whoIsThere(info.firstMember, info.memberCount)}.`
+    : 'Al crearla, entras en el hogar que te invitó.'
+  return (
+    <RegisterPage lead={lead} login={login}>
+      <RegisterForm invite={code} />
+    </RegisterPage>
+  )
+}
+
 /**
  * «Crear cuenta»: your name, the email as the user name, and no email is ever
  * sent. From an invitation (`?invite=<code>`), into that household, also with
@@ -140,35 +198,19 @@ export function Register() {
   const search = useSearch()
   const invite = new URLSearchParams(search).get('invite')
   useDocumentTitle('Crear cuenta')
-  // From an invitation, «Entrar» goes back to it: with an empty household, you can join.
-  const login = invite
-    ? `/entrar?next=${encodeURIComponent(joinPath(invite))}`
-    : `/entrar${search ? `?${search}` : ''}`
+  if (invite) return <RegisterWithInvitation code={invite} />
   return (
-    <main className={styles.page}>
-      <div className={styles.column}>
-        <div className={styles.brand}>
-          <AppIcon size={56} />
-          <h1 className={styles.title}>Crear cuenta</h1>
-          <p className={styles.lead}>
-            {invite
-              ? 'Al crearla, entras en el hogar que te invitó.'
-              : 'Tu nombre, tu correo y una contraseña. Nada más.'}
-          </p>
-        </div>
-        <div className={styles.card}>
-          {signupOpen || invite ? (
-            <RegisterForm invite={invite} />
-          ) : (
-            <p className={styles.notice}>
-              Ahora mismo solo se puede crear una cuenta con un enlace de invitación.
-            </p>
-          )}
-        </div>
-        <p className={styles.alternative}>
-          ¿Ya tienes cuenta? <Link href={login}>Entrar</Link>
+    <RegisterPage
+      lead="Tu nombre, tu correo y una contraseña. Nada más."
+      login={`/entrar${search ? `?${search}` : ''}`}
+    >
+      {signupOpen ? (
+        <RegisterForm invite={null} />
+      ) : (
+        <p className={styles.notice}>
+          Ahora mismo solo se puede crear una cuenta con un enlace de invitación.
         </p>
-      </div>
-    </main>
+      )}
+    </RegisterPage>
   )
 }

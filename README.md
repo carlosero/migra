@@ -83,6 +83,7 @@ Las pruebas (`npm run check`) no necesitan Docker: usan PGlite, un Postgres en W
 | `npm run check` | tipos + lint + pruebas; obligatorio antes de cada commit |
 | `npm test` | pruebas con Vitest |
 | `npm run e2e` | Playwright contra el build de producción local (o contra `E2E_BASE_URL`) |
+| `npm run e2e:reset` | borra y vuelve a crear la base `migra_e2e` (antes de probar contra `E2E_BASE_URL`) |
 | `npm run build` | compila cliente y servidor en `dist/` |
 | `npm start` | sirve `dist/` en http://localhost:3001 |
 | `npm run format` | formatea con Biome |

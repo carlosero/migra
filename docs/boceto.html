@@ -1,0 +1,1296 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>migra · boceto de la v1</title>
+<style>
+  :root {
+    --page: #e8e8e3;
+    --bg: #f5f5f2;
+    --surface: #ffffff;
+    --surface-2: #eeeee9;
+    --ink: #1b1f24;
+    --ink-2: #575e68;
+    --ink-3: #646a73;
+    --line: #e1e1db;
+    --accent: #2a5689;
+    --accent-ink: #ffffff;
+    --accent-soft: #dfe7f1;
+    --danger: #b2402e;
+    --star: #a86f00;
+    --legal: #5a4fc4;
+    --money: #2e7d46;
+    --health: #c23a3a;
+    --pets: #b3601c;
+    --selling: #8f6f00;
+    --shipping: #0f7a80;
+    --travel: #1b74b8;
+    --home: #7f48b5;
+    --shopping: #b1367c;
+    --other: #6b7280;
+    --frame: #1a1c1f;
+    --toast: #1e2228;
+    --toast-ink: #f2f3f1;
+    --scrim: rgba(12, 14, 18, 0.38);
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    --page: #0b0c0e;
+    --bg: #121417;
+    --surface: #1b1e22;
+    --surface-2: #25292e;
+    --ink: #eceef0;
+    --ink-2: #a7adb5;
+    --ink-3: #9197a0;
+    --line: #2c3036;
+    --accent: #8db6e8;
+    --accent-ink: #0c1522;
+    --accent-soft: #1c2a3b;
+    --danger: #e8846f;
+    --star: #e7b44c;
+    --legal: #a09cf3;
+    --money: #6cc38a;
+    --health: #f08c8c;
+    --pets: #eda06a;
+    --selling: #dcc05a;
+    --shipping: #4fc4bc;
+    --travel: #66b9f0;
+    --home: #c49af0;
+    --shopping: #ee8cc4;
+    --other: #a3aab5;
+    --frame: #000000;
+    --toast: #eceef0;
+    --toast-ink: #121417;
+    --scrim: rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html {
+    background: var(--page);
+    color: var(--ink);
+    font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { margin: 0; padding: 32px 20px 72px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Página del boceto */
+  .top { max-width: 1640px; margin: 0 auto 22px; display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: center; }
+  .brand { display: flex; gap: 14px; align-items: center; }
+  .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  .brand p { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
+  .intro { flex: 1 1 420px; color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 0; }
+  .modes { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+  .modes button { border: 0; background: transparent; padding: 7px 12px; border-radius: 9px; font-size: 13px; color: var(--ink-2); }
+  .modes button[aria-pressed='true'] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+  .swatches { max-width: 1640px; margin: 0 auto 30px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .swatch { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px 5px 6px; font-size: 13px; }
+  .swatch i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); }
+  .swatch code { color: var(--ink-3); font-size: 12px; }
+  .shots { display: flex; flex-wrap: wrap; justify-content: center; gap: 40px 32px; }
+  .shot > h2 { font-size: 14px; font-weight: 500; color: var(--ink-2); margin: 0 0 12px 10px; }
+  .shot > h2 b { color: var(--ink); font-weight: 650; }
+  .notes { max-width: 980px; margin: 48px auto 0; color: var(--ink-2); font-size: 14px; line-height: 1.6; }
+  .notes h2 { color: var(--ink); font-size: 16px; margin: 0 0 8px; }
+
+  /* Teléfono */
+  .phone {
+    width: 375px; height: 780px; border: 10px solid var(--frame); border-radius: 50px;
+    background: var(--bg); position: relative; overflow: hidden; display: flex; flex-direction: column;
+    box-shadow: 0 40px 80px -40px rgba(15, 20, 30, 0.45);
+  }
+  .status { flex: none; height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 26px 0 30px; font-size: 14px; font-weight: 650; }
+  .status .sys { display: flex; gap: 6px; align-items: center; }
+  .status svg { fill: currentColor; }
+  .screen { flex: 1; overflow-y: auto; position: relative; padding-bottom: 96px; scrollbar-width: none; }
+  .screen::-webkit-scrollbar { display: none; }
+
+  /* Cabecera, progreso y campo de añadir */
+  .appbar { display: flex; align-items: center; gap: 10px; padding: 4px 10px 8px 20px; }
+  .appbar h1 { margin: 0; font-size: 28px; font-weight: 750; letter-spacing: -0.025em; flex: 1; }
+  .count { font-size: 13px; color: var(--ink-2); background: var(--surface-2); padding: 5px 10px; border-radius: 999px; white-space: nowrap; }
+  .count:empty { display: none; }
+  .iconbtn { width: 44px; height: 44px; flex: none; border-radius: 12px; border: 0; background: transparent; color: var(--ink-2); font-size: 22px; line-height: 1; display: grid; place-items: center; }
+  .iconbtn:hover, .iconbtn[aria-expanded='true'] { background: var(--surface-2); color: var(--ink); }
+  .iconbtn svg { width: 20px; height: 20px; }
+  .progress { display: flex; align-items: center; gap: 10px; margin: 0 20px 10px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+  .progress .bar { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+  .progress .bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.3s; }
+  .add { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 2px 12px 8px; margin: 0; }
+  .add textarea {
+    display: block; width: 100%; min-height: 50px; max-height: 140px; resize: none; overflow-y: auto;
+    border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: 17px; line-height: 22px; padding: 13px 62px 13px 16px; outline: none;
+  }
+  .add textarea::placeholder { color: var(--ink-3); }
+  .add textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .add > button { position: absolute; right: 15px; top: 5px; width: 44px; height: 44px; border-radius: 11px; border: 0; background: var(--accent); color: var(--accent-ink); font-size: 26px; line-height: 1; display: grid; place-items: center; }
+
+  /* Vistas, búsqueda y filtro */
+  .toolbar { display: flex; align-items: center; gap: 8px; padding: 2px 10px 0 12px; }
+  .tabs { display: flex; background: var(--surface-2); border-radius: 12px; }
+  .tabs button { min-height: 44px; border: 0; background: transparent; padding: 0 15px; border-radius: 12px; font-size: 14.5px; font-weight: 600; color: var(--ink-2); }
+  .tabs button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 3px var(--surface-2); }
+  .toolbar .iconbtn { margin-left: auto; }
+  .search { display: flex; gap: 4px; padding: 8px 10px 0 12px; }
+  .search[hidden] { display: none; }
+  .search input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; padding: 0 12px; outline: none; }
+  .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .filters { padding: 10px 12px 0; }
+  .filters:empty { display: none; }
+
+  /* Temas, grupos y filas */
+  .sec h2 {
+    display: flex; align-items: center; gap: 8px; margin: 20px 20px 8px; font-size: 12px; font-weight: 650;
+    letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-2);
+  }
+  .sec h2 .n { color: var(--ink-3); font-weight: 500; letter-spacing: 0.04em; }
+  .sec h2 .frac { margin-left: auto; color: var(--ink-3); font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+  .sec.over h2 { color: var(--danger); }
+  .fold-h { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: -12px 0; border: 0; background: transparent; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+  .card { margin: 0 12px; background: var(--surface); border-radius: 16px; border: 1px solid var(--line); overflow: hidden; }
+  .card > * + * { border-top: 1px solid var(--line); }
+  .row { display: grid; grid-template-columns: 50px 1fr auto; min-height: 54px; cursor: pointer; }
+  .check { width: 50px; border: 0; background: transparent; display: grid; place-items: start center; padding: 15px 0 0 6px; }
+  .box { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--c, var(--ink-3)); display: grid; place-items: center; }
+  .row.done .box { background: var(--accent); border-color: var(--accent); }
+  .row.done .box::after { content: ''; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+  .check:focus-visible, .title:focus-visible, .fold:focus-visible, .fold-h:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
+  .main { min-width: 0; padding: 15px 4px 14px 6px; }
+  .title {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    width: 100%; border: 0; background: transparent; padding: 0; text-align: left;
+    font-size: 17px; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere;
+  }
+  .star { color: var(--star); margin-right: 5px; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 13.5px; color: var(--ink-2); }
+  .meta .topic { display: inline-flex; align-items: center; gap: 6px; }
+  .due.today { color: var(--ink); font-weight: 600; }
+  .due.over { color: var(--danger); font-weight: 650; }
+  .chip { position: relative; border: 0; background: var(--surface-2); color: var(--ink-2); border-radius: 999px; padding: 2px 9px; font-size: 13px; line-height: 18px; }
+  .meta .chip::after { content: ''; position: absolute; inset: -10px -4px; }
+  .chip:hover { color: var(--ink); }
+  .chip.on { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; font-size: 14px; font-weight: 600; background: var(--accent-soft); color: var(--ink); }
+  .num { padding: 17px 14px 0 4px; font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .row.done .title { text-decoration: line-through; color: var(--ink-3); }
+  .fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; border: 0; background: transparent; padding: 0 16px; font-size: 14px; font-weight: 600; color: var(--ink-2); text-align: left; }
+  .row.flash { animation: flash 1.3s ease; }
+  @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+  .nothing { margin: 28px 24px 0; text-align: center; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+
+  /* Avisos, ficha, menú, diálogos y toast */
+  .pill { margin: 0 12px 10px; display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px; background: var(--surface-2); color: var(--ink-2); font-size: 14px; }
+  .pill-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--star); }
+  .scrim { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: flex-end; z-index: 10; }
+  .scrim.clear { background: transparent; }
+  .scrim.center { align-items: center; justify-content: center; padding: 24px; }
+  .sheet { width: 100%; max-height: 90%; overflow-y: auto; background: var(--surface); border-radius: 22px 22px 0 0; padding: 10px 20px 24px; outline: none; }
+  .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 6px; }
+  .field { margin-top: 14px; }
+  .field > label, .field > .label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin: 0 0 6px; }
+  .in { width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font: inherit; font-size: 17px; line-height: 1.35; padding: 11px 14px; outline: none; }
+  textarea.in { resize: vertical; display: block; }
+  .in:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .topics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .topics button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 7px; padding: 0 10px; text-align: left; }
+  .topics button[aria-pressed='true'] { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--surface)); }
+  .daterow { display: flex; align-items: center; gap: 12px; }
+  .daterow .in { flex: 1; min-height: 46px; padding: 0 14px; }
+  .imp { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 0 14px; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
+  .imp .s { color: var(--ink-3); font-size: 17px; }
+  .imp[aria-pressed='true'] { border-color: var(--star); background: color-mix(in srgb, var(--star) 14%, var(--surface)); color: var(--ink); }
+  .imp[aria-pressed='true'] .s { color: var(--star); }
+  .labels-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 6px; }
+  .labels-edit:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .labels-edit .chip { display: inline-flex; align-items: center; gap: 2px; min-height: 34px; padding: 0 2px 0 10px; font-size: 15px; color: var(--ink); }
+  .labels-edit .chip button { position: relative; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); }
+  .labels-edit .chip button::after { content: ''; position: absolute; inset: -7px; }
+  .labels-edit input { flex: 1; min-width: 110px; height: 34px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; outline: none; padding: 0 6px; }
+  .labels-edit input::placeholder, .in::placeholder { color: var(--ink-3); }
+  .sugg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .sugg:empty { display: none; }
+  .sugg button { min-height: 36px; border: 1px dashed var(--ink-3); border-radius: 999px; background: transparent; padding: 0 12px; font-size: 14px; color: var(--ink-2); }
+  .links { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 14px; }
+  .links:empty { display: none; }
+  .links a { color: var(--accent); overflow-wrap: anywhere; }
+  .who { margin: 16px 0 0; font-size: 13px; color: var(--ink-3); line-height: 1.5; }
+  .sheet-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; }
+  .btn { height: 46px; padding: 0 20px; border-radius: 12px; border: 0; font-size: 16px; font-weight: 650; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.secondary { background: var(--surface-2); color: var(--ink); }
+  .btn.danger-text { background: transparent; color: var(--danger); padding: 0 6px; }
+  .btn.sm { height: 44px; padding: 0 16px; font-size: 15px; }
+  .btn.block { width: 100%; }
+  .dialog { background: var(--surface); border-radius: 18px; padding: 22px 20px 18px; width: 100%; outline: none; }
+  .dialog h3 { margin: 0 0 12px; font-size: 18px; }
+  .dialog .actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0 0 18px; font-size: 15px; align-items: center; }
+  .keys dt { white-space: nowrap; color: var(--ink-2); }
+  .keys dd { margin: 0; }
+  kbd { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 1px 6px; color: var(--ink); }
+  .menu { position: absolute; top: 96px; right: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.4); padding: 6px; z-index: 12; min-width: 220px; }
+  .menu button { display: block; width: 100%; min-height: 44px; text-align: left; border: 0; background: transparent; padding: 0 12px; border-radius: 10px; font-size: 16px; }
+  .menu button:hover, .menu button:focus-visible { background: var(--surface-2); outline: none; }
+  .toast {
+    position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 20; background: var(--toast); color: var(--toast-ink);
+    border-radius: 999px; padding: 6px 6px 6px 18px; display: flex; gap: 10px; align-items: center; font-size: 15px; white-space: nowrap;
+    box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.5);
+  }
+  .toast button { border: 0; background: transparent; color: var(--toast-ink); font-weight: 700; min-height: 36px; padding: 0 12px; border-radius: 999px; }
+  .toast button:hover { background: color-mix(in srgb, var(--toast-ink) 14%, transparent); }
+  .toast.plain { padding: 12px 18px; }
+
+  /* Lista vacía */
+  .empty { text-align: center; padding: 48px 32px 0; color: var(--ink-2); }
+  .empty h3 { margin: 16px 0 8px; color: var(--ink); font-size: 19px; }
+  .empty p { margin: 0 0 12px; font-size: 15px; line-height: 1.5; }
+  .empty q { color: var(--ink); font-style: italic; }
+  .empty .stack { margin: 18px 12px 18px; }
+
+  /* Ajustes */
+  .nav { display: flex; align-items: center; padding: 4px 16px 6px 12px; }
+  .back { color: var(--accent); font-size: 17px; font-weight: 500; padding: 8px 6px; }
+  .navtitle { margin: 2px 20px 4px; font-size: 28px; font-weight: 750; letter-spacing: -0.025em; }
+  .group { display: flex; align-items: center; gap: 8px; margin: 22px 20px 8px; font-size: 12px; font-weight: 650; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-2); }
+  .line { display: flex; align-items: center; gap: 12px; padding: 13px 14px 13px 16px; font-size: 16px; }
+  .line.col { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .line .text { font-size: 15px; color: var(--ink-2); line-height: 1.45; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .line > .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .line > .link { flex: none; }
+  .small { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+  .label-sm { font-size: 13px; color: var(--ink-3); margin-bottom: 2px; }
+  .link { margin-left: auto; border: 0; background: transparent; color: var(--accent); font-weight: 650; font-size: 15px; padding: 4px 2px; white-space: nowrap; }
+  .link.danger { color: var(--danger); }
+  .link.start { margin-left: 0; }
+  .btnrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .btnrow .btn { display: inline-grid; place-items: center; }
+  .steps { margin: 0; padding: 2px 16px 14px 36px; color: var(--ink-2); font-size: 14.5px; line-height: 1.55; }
+  .foot { margin: 10px 24px 0; font-size: 13px; color: var(--ink-3); line-height: 1.5; }
+
+  /* Unirse y Conectar */
+  .consent { padding: 40px 26px 0; text-align: center; }
+  .pair { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  .client { width: 64px; height: 64px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); display: grid; place-items: center; font-size: 26px; font-weight: 700; color: var(--ink-2); }
+  .link-dots { color: var(--ink-3); letter-spacing: 2px; font-size: 18px; }
+  .consent h1 { font-size: 22px; line-height: 1.3; letter-spacing: -0.015em; margin: 26px 0 18px; }
+  .consent .eyebrow { margin: 26px 0 2px; color: var(--ink-2); font-size: 16px; }
+  .consent .eyebrow + h1 { margin-top: 0; margin-bottom: 4px; font-size: 26px; }
+  .consent .text { color: var(--ink-2); font-size: 15px; line-height: 1.5; margin: 18px 4px 24px; }
+  .perms { list-style: none; padding: 0; margin: 0 0 18px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+  .perms li { padding: 13px 16px 13px 44px; position: relative; border-top: 1px solid var(--line); font-size: 15.5px; }
+  .perms li:first-child { border-top: 0; }
+  .perms li::before { content: ''; position: absolute; left: 20px; top: 18px; width: 5px; height: 10px; border: solid var(--accent); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+  .consent .small { margin: 0 6px 24px; line-height: 1.5; }
+  .stack { display: grid; gap: 10px; }
+  .stack .btn { display: grid; place-items: center; }
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+        <rect width="64" height="64" rx="15" fill="#2a5689" />
+        <path d="M25 22.5V19a3.5 3.5 0 0 1 3.5-3.5h7A3.5 3.5 0 0 1 39 19v3.5" fill="none" stroke="#f5f5f2" stroke-width="3.2" stroke-linecap="round" />
+        <rect x="13" y="22" width="38" height="28" rx="5.5" fill="#f5f5f2" />
+        <path d="m25 36.5 4.5 4.5 9.5-10" fill="none" stroke="#2a5689" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <div>
+        <h1>migra · boceto de la v1</h1>
+        <p>Referencia visual, no es la app. El icono de arriba (una maleta) es la base de <code>public/favicon.svg</code>.</p>
+      </div>
+    </div>
+    <p class="intro">
+      La pantalla 1 funciona: escribe «Vender la bici #acá para el 15/1» (o pega varias líneas) y pulsa Intro; marca con la casilla y deshaz; toca una fila para abrir la ficha; toca una etiqueta para filtrar; prueba la lupa y «Por fecha». Con teclado: <kbd>/</kbd>, flechas, Espacio, <kbd>E</kbd> y <kbd>?</kbd>. Aquí hoy es el lunes 7 de diciembre de 2026; el diccionario y las fechas son una muestra mínima.
+    </p>
+    <div class="modes" role="group" aria-label="Tema">
+      <button type="button" data-mode="system">Sistema</button>
+      <button type="button" data-mode="light">Claro</button>
+      <button type="button" data-mode="dark">Oscuro</button>
+    </div>
+  </header>
+
+  <div class="swatches" aria-label="Colores base">
+    <span class="swatch" style="--c: var(--legal)"><i></i>Legal <code>--legal</code></span>
+    <span class="swatch" style="--c: var(--money)"><i></i>Dinero <code>--money</code></span>
+    <span class="swatch" style="--c: var(--health)"><i></i>Salud <code>--health</code></span>
+    <span class="swatch" style="--c: var(--pets)"><i></i>Mascotas <code>--pets</code></span>
+    <span class="swatch" style="--c: var(--selling)"><i></i>Ventas <code>--selling</code></span>
+    <span class="swatch" style="--c: var(--shipping)"><i></i>Envíos <code>--shipping</code></span>
+    <span class="swatch" style="--c: var(--travel)"><i></i>Viaje <code>--travel</code></span>
+    <span class="swatch" style="--c: var(--home)"><i></i>Casa <code>--home</code></span>
+    <span class="swatch" style="--c: var(--shopping)"><i></i>Compras <code>--shopping</code></span>
+    <span class="swatch" style="--c: var(--other)"><i></i>Otros <code>--other</code></span>
+    <span class="swatch" style="--c: var(--accent)"><i></i>Acento <code>--accent</code></span>
+    <span class="swatch" style="--c: var(--bg)"><i></i>Fondo <code>--bg</code></span>
+    <span class="swatch" style="--c: var(--surface)"><i></i>Superficie <code>--surface</code></span>
+    <span class="swatch" style="--c: var(--danger)"><i></i>Atrasado y Borrar <code>--danger</code></span>
+    <span class="swatch" style="--c: var(--star)"><i></i>Importante <code>--star</code></span>
+  </div>
+
+  <main class="shots">
+    <!-- 1 · La lista (interactiva) -->
+    <section class="shot">
+      <h2><b>1 · La lista</b> · interactiva</h2>
+      <div class="phone" id="p1">
+        <div class="status">
+          <span>9:41</span>
+          <span class="sys">
+            <svg width="17" height="11" viewBox="0 0 17 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1" /><rect x="4.5" y="5" width="3" height="6" rx="1" /><rect x="9" y="2.5" width="3" height="8.5" rx="1" /><rect x="13.5" y="0" width="3" height="11" rx="1" /></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12" aria-hidden="true"><rect x=".5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".45" /><rect x="2" y="2" width="16" height="8" rx="1.6" /><rect x="22.5" y="4" width="2" height="4" rx="1" opacity=".45" /></svg>
+          </span>
+        </div>
+        <div class="screen" id="p1-screen">
+          <header class="appbar">
+            <h1>Migra</h1>
+            <span class="count" id="p1-count"></span>
+            <button class="iconbtn" id="p1-menu-btn" type="button" aria-label="Menú" aria-haspopup="menu" aria-expanded="false">⋯</button>
+          </header>
+          <div class="progress" id="p1-progress"></div>
+          <form class="add" id="p1-add" autocomplete="off">
+            <textarea id="p1-input" rows="1" placeholder="Añadir… (#etiqueta · para el 15/1)" aria-label="Añadir pendientes, uno por línea"></textarea>
+            <button type="submit" aria-label="Añadir">+</button>
+          </form>
+          <div class="toolbar">
+            <div class="tabs" role="group" aria-label="Vista">
+              <button type="button" data-view="topic">Por tema</button>
+              <button type="button" data-view="date">Por fecha</button>
+            </div>
+            <button class="iconbtn" id="p1-search-btn" type="button" aria-label="Buscar" aria-expanded="false" aria-controls="p1-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+            </button>
+          </div>
+          <div class="search" id="p1-search" hidden>
+            <input id="p1-q" type="search" placeholder="Título, notas, #etiqueta o #12" aria-label="Buscar" />
+            <button class="iconbtn" id="p1-q-close" type="button" aria-label="Cerrar la búsqueda">✕</button>
+          </div>
+          <div class="filters" id="p1-filters"></div>
+          <div id="p1-list"></div>
+        </div>
+        <div id="p1-overlay"></div>
+        <div id="p1-toast"></div>
+        <div class="sr" aria-live="polite" id="p1-live"></div>
+      </div>
+    </section>
+
+    <!-- 2 · Lista vacía y sin conexión -->
+    <section class="shot">
+      <h2><b>2 · Lista vacía</b> · sin conexión</h2>
+      <div class="phone" aria-hidden="true">
+        <div class="status">
+          <span>9:41</span>
+          <span class="sys">
+            <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="1" /><rect x="4.5" y="5" width="3" height="6" rx="1" opacity=".3" /><rect x="9" y="2.5" width="3" height="8.5" rx="1" opacity=".3" /><rect x="13.5" y="0" width="3" height="11" rx="1" opacity=".3" /></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12"><rect x=".5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".45" /><rect x="2" y="2" width="11" height="8" rx="1.6" /><rect x="22.5" y="4" width="2" height="4" rx="1" opacity=".45" /></svg>
+          </span>
+        </div>
+        <div class="screen">
+          <header class="appbar">
+            <h1>Migra</h1>
+            <span class="iconbtn">⋯</span>
+          </header>
+          <div class="pill"><span class="pill-dot"></span>Sin conexión</div>
+          <div class="add">
+            <textarea rows="1" placeholder="Añadir… (#etiqueta · para el 15/1)" readonly tabindex="-1"></textarea>
+            <button type="button" tabindex="-1">+</button>
+          </div>
+          <div class="empty">
+            <svg viewBox="0 0 64 64" width="72" height="72">
+              <path d="M25 22.5V19a3.5 3.5 0 0 1 3.5-3.5h7A3.5 3.5 0 0 1 39 19v3.5" fill="none" stroke="var(--ink-3)" stroke-width="2.5" stroke-linecap="round" />
+              <rect x="13" y="22" width="38" height="28" rx="5.5" fill="var(--surface)" stroke="var(--ink-3)" stroke-width="2" />
+              <path d="M22 23v26M42 23v26" stroke="var(--line)" stroke-width="2" />
+            </svg>
+            <h3>Aquí va todo lo de la mudanza</h3>
+            <p>Escribe arriba lo primero que haya que hacer: una línea, un pendiente. La lista lo ordena sola por temas.</p>
+            <div class="stack">
+              <span class="btn secondary">Invitar a tu pareja</span>
+              <span class="btn secondary">Conectar Claude</span>
+            </div>
+            <p>O pídeselo a Claude: <q>apunta vender el carro y comprar los pasajes</q>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 · Ajustes -->
+    <section class="shot">
+      <h2><b>3 · Ajustes</b> · hogar, la mudanza y Claude (desplázate)</h2>
+      <div class="phone" aria-hidden="true">
+        <div class="status">
+          <span>9:41</span>
+          <span class="sys">
+            <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="1" /><rect x="4.5" y="5" width="3" height="6" rx="1" /><rect x="9" y="2.5" width="3" height="8.5" rx="1" /><rect x="13.5" y="0" width="3" height="11" rx="1" /></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12"><rect x=".5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".45" /><rect x="2" y="2" width="16" height="8" rx="1.6" /><rect x="22.5" y="4" width="2" height="4" rx="1" opacity=".45" /></svg>
+          </span>
+        </div>
+        <div class="screen">
+          <div class="nav"><span class="back">‹ Lista</span></div>
+          <h1 class="navtitle">Ajustes</h1>
+
+          <h3 class="group">Tu cuenta</h3>
+          <div class="card">
+            <div class="line"><div><div class="label-sm">Tu nombre</div><div>Ana</div></div><span class="link">Cambiar</span></div>
+            <div class="line"><span>demo@migra.test</span><span class="link">Salir</span></div>
+          </div>
+
+          <h3 class="group">Hogar</h3>
+          <div class="card">
+            <div class="line"><div><div class="label-sm">Nombre</div><div>Nuestra mudanza</div></div><span class="link">Cambiar</span></div>
+            <div class="line"><div><div class="label-sm">Quiénes están</div><div>Ana (tú) · Luis</div></div></div>
+            <div class="line col">
+              <div class="label-sm">Enlace de invitación</div>
+              <span class="mono">https://migra.carlosero.dev/unirse/q3VYx8LmT0aZ2kPw</span>
+              <div class="btnrow"><span class="btn primary sm">Copiar</span><span class="btn secondary sm">Compartir</span><span class="link start">Cambiar el enlace</span></div>
+              <span class="text">Con él, tu pareja crea su cuenta y entra en este hogar. Hasta 8 personas.</span>
+            </div>
+            <div class="line"><div><div class="label-sm">Zona horaria</div><div>Europe/Madrid</div></div><span class="link">Cambiar</span></div>
+          </div>
+
+          <h3 class="group">La mudanza</h3>
+          <div class="card">
+            <div class="line"><div><div class="label-sm">Fecha</div><div>lun 1 mar 2027 · faltan 84 días</div></div><span class="link">Cambiar</span></div>
+            <div class="line col">
+              <div class="label-sm">Sobre la mudanza</div>
+              <span class="text">De acá para allá a principios de marzo. Vamos los dos y los perros. El contrato de la casa de acá vence el 28 de febrero; los muebles grandes se venden y lo demás va en cajas.</span>
+              <span class="link start">Editar</span>
+            </div>
+          </div>
+          <p class="foot">Claude lo lee antes de responder sobre la mudanza: de dónde a dónde, cuándo, quiénes van, mascotas y lo que deba tener en cuenta.</p>
+
+          <h3 class="group">Instalar la app</h3>
+          <div class="card">
+            <div class="line col">
+              <span class="text">Tenla en el teléfono y en el ordenador como una app más. Abre también sin conexión.</span>
+              <span class="btn primary sm" style="display:inline-grid;place-items:center">Instalar</span>
+            </div>
+          </div>
+
+          <h3 class="group">Conectar con Claude</h3>
+          <div class="card">
+            <div class="line"><span class="mono">https://migra.carlosero.dev/mcp</span><span class="link">Copiar</span></div>
+            <ol class="steps">
+              <li>En Claude, abre <b>Ajustes → Conectores</b>.</li>
+              <li><b>Añadir conector personalizado</b>: nombre <b>migra</b> y esta dirección.</li>
+              <li><b>Conectar</b> y luego <b>Permitir</b> aquí.</li>
+            </ol>
+          </div>
+          <p class="foot">Cada persona del hogar conecta su cuenta.</p>
+
+          <h3 class="group">Apps conectadas</h3>
+          <div class="card">
+            <div class="line"><div><div>Claude</div><div class="small">Desde el 5 dic · usada hace 3 min</div></div><span class="link danger">Desconectar</span></div>
+          </div>
+
+          <h3 class="group">Tokens personales</h3>
+          <div class="card">
+            <div class="line"><div><div>Claude Code (portátil)</div><div class="small">Creado el 5 dic · usado hace 2 h</div></div><span class="link danger">Revocar</span></div>
+            <div class="line"><span class="link start">+ Crear token</span></div>
+          </div>
+          <p class="foot">Para herramientas que dejan poner una cabecera, como Claude Code: <span class="mono">x-api-key: mpat_…</span>. El token se muestra una sola vez.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 · Unirse -->
+    <section class="shot">
+      <h2><b>4 · Unirse</b> · el enlace de invitación</h2>
+      <div class="phone" aria-hidden="true">
+        <div class="status">
+          <span>9:41</span>
+          <span class="sys">
+            <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="1" /><rect x="4.5" y="5" width="3" height="6" rx="1" /><rect x="9" y="2.5" width="3" height="8.5" rx="1" /><rect x="13.5" y="0" width="3" height="11" rx="1" /></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12"><rect x=".5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".45" /><rect x="2" y="2" width="16" height="8" rx="1.6" /><rect x="22.5" y="4" width="2" height="4" rx="1" opacity=".45" /></svg>
+          </span>
+        </div>
+        <div class="screen consent">
+          <svg viewBox="0 0 64 64" width="72" height="72">
+            <rect width="64" height="64" rx="15" fill="#2a5689" />
+            <path d="M25 22.5V19a3.5 3.5 0 0 1 3.5-3.5h7A3.5 3.5 0 0 1 39 19v3.5" fill="none" stroke="#f5f5f2" stroke-width="3.2" stroke-linecap="round" />
+            <rect x="13" y="22" width="38" height="28" rx="5.5" fill="#f5f5f2" />
+            <path d="m25 36.5 4.5 4.5 9.5-10" fill="none" stroke="#2a5689" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <p class="eyebrow">Te invitaron a</p>
+          <h1>«Nuestra mudanza»</h1>
+          <p class="small">Ana y 1 persona más</p>
+          <p class="text">migra es la lista compartida de pendientes de la mudanza: todos los del hogar ven y cambian lo mismo, y Claude puede ayudar.</p>
+          <div class="stack">
+            <span class="btn primary block">Crear cuenta</span>
+            <span class="btn secondary block">Entrar</span>
+          </div>
+          <p class="small" style="margin-top:18px">¿Ya tienes cuenta? Entra con ella: si tu hogar está vacío, te cambias a este.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 · Conectar -->
+    <section class="shot">
+      <h2><b>5 · Conectar</b> · aprobar a Claude (OAuth)</h2>
+      <div class="phone" aria-hidden="true">
+        <div class="status">
+          <span>9:41</span>
+          <span class="sys">
+            <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="1" /><rect x="4.5" y="5" width="3" height="6" rx="1" /><rect x="9" y="2.5" width="3" height="8.5" rx="1" /><rect x="13.5" y="0" width="3" height="11" rx="1" /></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12"><rect x=".5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".45" /><rect x="2" y="2" width="16" height="8" rx="1.6" /><rect x="22.5" y="4" width="2" height="4" rx="1" opacity=".45" /></svg>
+          </span>
+        </div>
+        <div class="screen consent">
+          <div class="pair">
+            <svg viewBox="0 0 64 64" width="64" height="64">
+              <rect width="64" height="64" rx="15" fill="#2a5689" />
+              <path d="M25 22.5V19a3.5 3.5 0 0 1 3.5-3.5h7A3.5 3.5 0 0 1 39 19v3.5" fill="none" stroke="#f5f5f2" stroke-width="3.2" stroke-linecap="round" />
+              <rect x="13" y="22" width="38" height="28" rx="5.5" fill="#f5f5f2" />
+              <path d="m25 36.5 4.5 4.5 9.5-10" fill="none" stroke="#2a5689" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="link-dots">··· ⇄ ···</span>
+            <span class="client">C</span>
+          </div>
+          <h1>«Claude» quiere usar los pendientes de «Nuestra mudanza»</h1>
+          <ul class="perms">
+            <li>Ver los pendientes, lo hecho y «Sobre la mudanza»</li>
+            <li>Añadir y cambiar pendientes</li>
+            <li>Marcarlos como hechos</li>
+            <li>Borrar pendientes</li>
+            <li>Cambiar la fecha y «Sobre la mudanza»</li>
+          </ul>
+          <p class="small">Entraste como Ana (demo@migra.test). Puedes desconectarla cuando quieras en Ajustes.</p>
+          <div class="stack">
+            <span class="btn primary block">Permitir</span>
+            <span class="btn secondary block">Cancelar</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section class="notes">
+    <h2>Notas para la implementación</h2>
+    <ul>
+      <li>La casilla marca como hecho («Hecho · Deshacer»); el resto de la fila abre la ficha. Filas de al menos 54 px y objetivos de al menos 44 px: se usa con una mano.</li>
+      <li>Campo de añadir con texto de 17 px (en iOS, 16 px o más evita el zoom al escribir): Intro añade, Mayús+Intro hace otra línea y cada línea es un pendiente. Las <code>#etiquetas</code> y la fecha del final se separan solas; sin conexión, lo nuevo sale en su tema pero aún sin número.</li>
+      <li>El color del tema va en el punto del encabezado y en el borde de la casilla, nunca solo: el nombre del tema siempre se lee (en «Por fecha», dentro de la fila). Las etiquetas van en chips neutros.</li>
+      <li>«Atrasado · 5 dic» en el color de aviso y con la palabra; «Hoy» en negrita. La ★ tiene su nombre («Importante») para el lector de pantalla.</li>
+      <li>Lo hecho va plegado al final de su tema («▸ Hechos · 2»), con quién lo hizo y cuándo; «Sin fecha», plegado al final de «Por fecha». El campo de añadir se queda arriba al desplazarse.</li>
+      <li>En el ordenador, la ficha es un diálogo centrado y la lista mide como mucho 680 px.</li>
+      <li>Modo claro y oscuro según el sistema (arriba se puede forzar para revisar). Los pares de texto pasan AA en los dos; los colores de los temas pasan 3:1 sobre el fondo y la superficie.</li>
+    </ul>
+  </section>
+
+<script>
+  // ---------- Tema ----------
+  const root = document.documentElement
+  const media = matchMedia('(prefers-color-scheme: dark)')
+  let mode = 'system'
+  function applyTheme() {
+    const dark = mode === 'dark' || (mode === 'system' && media.matches)
+    root.dataset.theme = dark ? 'dark' : 'light'
+    for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
+  }
+  media.addEventListener('change', applyTheme)
+  for (const b of document.querySelectorAll('[data-mode]')) b.addEventListener('click', () => { mode = b.dataset.mode; applyTheme() })
+  applyTheme()
+
+  // ---------- Fechas (aquí, hoy es el lunes 7 de diciembre de 2026) ----------
+  const TODAY = '2026-12-07'
+  const DAY = 86400000
+  const dayMs = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))
+  const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10)
+  const addDays = (s, n) => isoDay(dayMs(s) + n * DAY)
+  const daysBetween = (a, b) => Math.round((dayMs(b) - dayMs(a)) / DAY)
+  const weekday = (s) => new Date(dayMs(s)).getUTCDay()
+  const WD = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
+  const MON = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+  const dayMonth = (s) => `${+s.slice(8, 10)} ${MON[+s.slice(5, 7) - 1]}`
+  function dueLabel(due) {
+    const n = daysBetween(TODAY, due)
+    if (n < 0) return `Atrasado · ${dayMonth(due)}`
+    if (n === 0) return 'Hoy'
+    if (n === 1) return 'Mañana'
+    return `${WD[weekday(due)]} ${dayMonth(due)}${n > 183 ? ` ${due.slice(0, 4)}` : ''}`
+  }
+  function dateGroup(due) {
+    if (!due) return 'none'
+    const n = daysBetween(TODAY, due)
+    if (n < 0) return 'overdue'
+    if (n === 0) return 'today'
+    return n <= (7 - weekday(TODAY)) % 7 ? 'week' : 'later'
+  }
+  function countdown(move) {
+    if (!move) return ''
+    const n = daysBetween(TODAY, move)
+    return n > 1 ? `Faltan ${n} días` : n === 1 ? 'Falta 1 día' : n === 0 ? 'Es hoy' : ''
+  }
+
+  // ---------- Texto ----------
+  const plain = (s) => s.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const collapse = (s) => s.replace(/\s+/g, ' ').trim()
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
+  const titleKey = (t) => plain(t)
+  const labelKey = (l) => plain(l).replace(/ /g, '')
+  function stem(w) {
+    let s = w
+    if (s.length > 3 && s.endsWith('s')) s = s.slice(0, -1)
+    if (s.length > 3 && s.endsWith('e')) s = s.slice(0, -1)
+    if (s.endsWith('z')) s = `${s.slice(0, -1)}c`
+    else if (s.endsWith('y')) s = `${s.slice(0, -1)}i`
+    return s
+  }
+
+  // ---------- Temas y clasificación (muestra mínima del diccionario) ----------
+  const TOPICS = [
+    { id: 'legal', label: 'Legal' },
+    { id: 'money', label: 'Dinero' },
+    { id: 'health', label: 'Salud' },
+    { id: 'pets', label: 'Mascotas' },
+    { id: 'selling', label: 'Ventas' },
+    { id: 'shipping', label: 'Envíos' },
+    { id: 'travel', label: 'Viaje' },
+    { id: 'home', label: 'Casa' },
+    { id: 'shopping', label: 'Compras' },
+    { id: 'other', label: 'Otros' },
+  ]
+  const LABEL = Object.fromEntries(TOPICS.map((t) => [t.id, t.label]))
+  const PRIORITY = ['pets', 'health', 'travel', 'shipping', 'legal', 'money', 'home', 'shopping']
+  const DISPOSE = new Set('vender venta regalar donar rematar subastar sell donate'.split(' ').map(stem))
+  const THINGS = {
+    pets: 'perro perra gato gata mascota veterinario microchip transportadora jaula correa dog cat pet vet crate',
+    health: 'medico doctor dentista receta vacuna historial clinica hospital salud lentes',
+    travel: 'pasaje vuelo boleto aerolinea equipaje maleta hotel aeropuerto traslado flight luggage',
+    shipping: 'caja contenedor mudancero courier guardamuebles cinta embalaje box container',
+    legal: 'visa residencia pasaporte apostilla apostillar acta poder notaria abogado licencia titulo consulado tramite',
+    money: 'banco tarjeta transferencia impuesto bank tax',
+    home: 'alquiler arriendo contrato luz agua internet telefono apartamento departamento piso rent',
+    shopping: 'colchon mueble sofa cama nevera lavadora electrodomestico ropa zapato toalla',
+  }
+  const PHRASES = { 'seguro medico': 'health', 'cuenta de luz': 'home', 'venta de garaje': 'selling', 'empresa de mudanzas': 'shipping' }
+  const VERBS = { comprar: 'shopping', buy: 'shopping', enviar: 'shipping', mandar: 'shipping', empacar: 'shipping', embalar: 'shipping', cancelar: 'home', contratar: 'home' }
+  const DICT = new Map()
+  for (const [topic, words] of Object.entries(THINGS)) for (const w of words.split(' ')) DICT.set(stem(w), topic)
+  const PHRASE_LIST = Object.entries(PHRASES).map(([p, t]) => [plain(p).split(' ').map(stem), t]).sort((a, b) => b[0].length - a[0].length)
+  const VERB_MAP = new Map(Object.entries(VERBS).map(([w, t]) => [stem(w), t]))
+
+  function classify(title) {
+    const words = plain(title).split(' ').filter(Boolean).map(stem)
+    const found = []
+    for (let i = 0; i < words.length; i++) {
+      const phrase = PHRASE_LIST.find(([p]) => p.every((w, k) => words[i + k] === w))
+      if (phrase) { found.push(phrase[1]); i += phrase[0].length - 1; continue }
+      if (DISPOSE.has(words[i])) found.push('selling')
+      else if (DICT.has(words[i])) found.push(DICT.get(words[i]))
+    }
+    if (found.includes('selling')) return 'selling'
+    for (const t of PRIORITY) if (found.includes(t)) return t
+    for (const w of words) if (VERB_MAP.has(w)) return VERB_MAP.get(w)
+    return 'other'
+  }
+
+  // ---------- parseEntry (muestra) ----------
+  const BULLET = /^\s*(?:[-*•–]|\d+[.)]|\[[ xX]?\])\s+/
+  const LABEL_RE = /(^|\s)#([\p{L}\p{N}_.\-]+)/gu
+  const WEEKDAYS = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 }
+  const MONTHS = { enero: 1, ene: 1, febrero: 2, feb: 2, marzo: 3, mar: 3, abril: 4, abr: 4, mayo: 5, may: 5, junio: 6, jun: 6, julio: 7, jul: 7, agosto: 8, ago: 8, septiembre: 9, setiembre: 9, sep: 9, sept: 9, set: 9, octubre: 10, oct: 10, noviembre: 11, nov: 11, diciembre: 12, dic: 12 }
+  const PREFIXES = [['para', 'el'], ['para'], ['antes', 'del'], ['antes', 'de'], ['hasta', 'el'], ['el'], []]
+  const norm = (w) => w.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[.,;:!?]+$/u, '')
+  function ymd(y, m, d) {
+    const dt = new Date(Date.UTC(y, m - 1, d))
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? isoDay(dt.getTime()) : null
+  }
+  function nextOccurrence(m, d, today) {
+    const y0 = +today.slice(0, 4)
+    for (let y = y0; y <= y0 + 8; y++) { const s = ymd(y, m, d); if (s && s >= today) return s }
+    return null
+  }
+  function dateOf(ws, today) {
+    const n = ws.length
+    if (n === 1 && ws[0] === 'hoy') return today
+    if (n === 1 && ws[0] === 'manana') return addDays(today, 1)
+    if (n === 2 && ws[0] === 'pasado' && ws[1] === 'manana') return addDays(today, 2)
+    const wd = n === 1 ? ws[0] : n === 2 && (ws[0] === 'este' || ws[0] === 'proximo') ? ws[1] : null
+    if (wd !== null && wd in WEEKDAYS) return addDays(today, ((WEEKDAYS[wd] - weekday(today) + 6) % 7) + 1)
+    if (n === 1) {
+      const m = ws[0].match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/)
+      if (!m) return null
+      if (!m[3]) return nextOccurrence(+m[2], +m[1], today)
+      return ymd(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1])
+    }
+    if (!/^\d{1,2}$/.test(ws[0])) return null
+    let rest = ws.slice(1)
+    if (rest[0] === 'de') rest = rest.slice(1)
+    const month = MONTHS[rest[0]]
+    if (!month) return null
+    rest = rest.slice(1)
+    if (!rest.length) return nextOccurrence(month, +ws[0], today)
+    if (rest[0] === 'de') rest = rest.slice(1)
+    return rest.length === 1 && /^\d{4}$/.test(rest[0]) ? ymd(+rest[0], month, +ws[0]) : null
+  }
+  function splitDate(text, today) {
+    const raw = text.split(' ')
+    const ws = raw.map(norm)
+    for (let k = Math.min(7, raw.length - 1); k >= 1; k--) {
+      const tail = ws.slice(raw.length - k)
+      for (const p of PREFIXES) {
+        if (p.length >= tail.length || !p.every((w, i) => tail[i] === w)) continue
+        const date = dateOf(tail.slice(p.length), today)
+        if (date) return { title: raw.slice(0, raw.length - k).join(' '), dueDate: date }
+      }
+    }
+    return { title: text, dueDate: null }
+  }
+  function parseEntry(text, today) {
+    const out = []
+    for (const line of text.split('\n')) {
+      const labels = []
+      const rest = collapse(line.replace(BULLET, '').replace(LABEL_RE, (m, sp, l) => {
+        const label = l.replace(/\.+$/, '')
+        if (!/\p{L}/u.test(label)) return m
+        labels.push(label)
+        return sp
+      }))
+      if (!rest) continue
+      const { title, dueDate } = splitDate(rest, today)
+      out.push({ title: cap(collapse(title)).slice(0, 120), labels, dueDate })
+    }
+    return out
+  }
+
+  // ---------- Etiquetas y orden ----------
+  function allLabels() {
+    const seen = new Map()
+    for (const t of [...tasks].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))) for (const l of t.labels) if (!seen.has(labelKey(l))) seen.set(labelKey(l), l)
+    return [...seen.values()]
+  }
+  function cleanLabels(input) {
+    const existing = allLabels()
+    const out = []
+    const keys = new Set()
+    for (const raw of input) {
+      const l = collapse(raw.replace(/^#+/, '')).slice(0, 24)
+      const k = labelKey(l)
+      if (!k || keys.has(k)) continue
+      keys.add(k)
+      out.push(existing.find((e) => labelKey(e) === k) ?? l)
+      if (out.length === 5) break
+    }
+    return out
+  }
+  const byNumber = (a, b) => (a.number ?? Infinity) - (b.number ?? Infinity)
+  function byDue(a, b) {
+    if (a.dueDate === b.dueDate) return 0
+    if (!a.dueDate) return 1
+    if (!b.dueDate) return -1
+    return a.dueDate < b.dueDate ? -1 : 1
+  }
+  const compareTasks = (a, b) => (a.important !== b.important ? (a.important ? -1 : 1) : byDue(a, b) || byNumber(a, b))
+  const compareInGroup = (a, b) => byDue(a, b) || (a.important !== b.important ? (a.important ? -1 : 1) : byNumber(a, b))
+  const byDoneDesc = (a, b) => (a.doneAt < b.doneAt ? 1 : -1)
+
+  // ---------- Datos de ejemplo ----------
+  const household = { name: 'Nuestra mudanza', moveDate: '2027-03-01' }
+  let clock = Date.UTC(2026, 11, 7, 9, 0)
+  const tick = () => new Date((clock += 60000)).toISOString()
+  const at = (day) => `${day}T18:00:00.000Z`
+  let seq = 0
+  const newId = () => `t${++seq}`
+  let nextNumber = 1
+  const tasks = []
+  function seed(number, title, extra = {}) {
+    tasks.push({ id: newId(), number, title, topic: classify(title), notes: '', dueDate: null, important: false, labels: [], doneAt: null, doneBy: null, createdBy: 'Ana', createdAt: '2026-11-28', ...extra })
+    nextNumber = Math.max(nextNumber, number + 1)
+  }
+  seed(1, 'Sacar las actas de nacimiento', { doneAt: at('2026-12-02'), doneBy: 'Luis' })
+  seed(2, 'Certificado de salud de los perros', { dueDate: '2026-12-05', createdBy: 'Luis', notes: 'Lo firma el veterinario y luego hay que legalizarlo. Pedir cita con tiempo.' })
+  seed(3, 'Traducir los títulos', { doneAt: at('2026-12-04'), doneBy: 'Ana' })
+  seed(4, 'Apostillar los títulos', { important: true, dueDate: '2026-12-20' })
+  seed(5, 'Vender el carro', { dueDate: '2027-01-15', labels: ['acá'], createdBy: 'Luis' })
+  seed(6, 'Regalar la jaula vieja de los perros', { createdBy: 'Luis' })
+  seed(7, 'Comprar transportadoras para los perros', { notes: 'Medidas y modelos que aceptan las aerolíneas: https://example.com/transportadoras' })
+  seed(8, 'Vender la tele', { doneAt: at('2026-12-05'), doneBy: 'Ana', labels: ['acá'] })
+  seed(9, 'Renovar los pasaportes', { labels: ['acá'] })
+  seed(10, 'Donar la ropa de invierno', { doneAt: at('2026-12-06'), doneBy: 'Luis' })
+  seed(11, 'Averiguar requisitos de residencia', { labels: ['averiguar'], createdBy: 'Luis', createdAt: '2026-11-30' })
+  seed(12, 'Cotizar un contenedor', { labels: ['averiguar'], notes: 'Pedir tres presupuestos. https://example.com/mudanzas', createdAt: '2026-12-01' })
+  seed(13, 'Vacunas de los perros', { doneAt: at('2026-12-03'), doneBy: 'Luis', createdBy: 'Luis', createdAt: '2026-12-01' })
+  seed(14, 'Comprar cajas y cinta', { dueDate: '2026-12-12', createdAt: '2026-12-02' })
+  seed(15, 'Comprar los pasajes', { important: true, dueDate: '2026-12-15', createdAt: '2026-12-02' })
+  seed(16, 'Avisar al banco de la mudanza', { dueDate: '2026-12-07', createdBy: 'Luis', createdAt: '2026-12-03' })
+  seed(17, 'Abrir una cuenta en un banco de allá', { labels: ['allá'], createdAt: '2026-12-03' })
+  seed(18, 'Cita con el dentista', { dueDate: '2026-12-11', labels: ['urgente'], createdAt: '2026-12-04' })
+  seed(19, 'Seguro médico internacional', { labels: ['averiguar', 'allá'], createdBy: 'Luis', createdAt: '2026-12-04' })
+  seed(20, 'Pedir el historial médico', { doneAt: at('2026-12-01'), doneBy: 'Ana', createdAt: '2026-11-29' })
+  seed(21, 'Cancelar el internet', { dueDate: '2027-02-26', createdAt: '2026-12-05' })
+  seed(22, 'Buscar apartamento', { labels: ['allá'], createdBy: 'Luis', createdAt: '2026-12-05' })
+  seed(23, 'Comprar un colchón', { labels: ['allá'], createdAt: '2026-12-06' })
+  seed(24, 'Organizar la despedida', { dueDate: '2027-02-20', createdBy: 'Luis', createdAt: '2026-12-06' })
+
+  // ---------- Estado de la pantalla 1 ----------
+  const state = { view: 'topic', query: '', searching: false, label: null, openDone: new Set(), openNoDate: false, sheet: null, menu: false, help: false, toast: null }
+  const flashing = new Set()
+  const $ = (sel) => document.querySelector(sel)
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  const say = (text) => { $('#p1-live').textContent = text }
+  const byId = (id) => tasks.find((t) => t.id === id)
+  const name = (t) => `#${t.number} ${t.title}`
+
+  function matches(t) {
+    if (state.label && !t.labels.some((l) => labelKey(l) === state.label)) return false
+    const q = state.query.trim()
+    if (!q) return true
+    const num = q.match(/^#?(\d+)$/)
+    if (num) return t.number === +num[1]
+    if (q.startsWith('#')) return t.labels.some((l) => labelKey(l).startsWith(labelKey(q)))
+    const p = plain(q)
+    return plain(t.title).includes(p) || plain(t.notes).includes(p) || t.labels.some((l) => plain(l).includes(p))
+  }
+
+  function rowHtml(t, showTopic) {
+    const meta = []
+    if (showTopic) meta.push(`<span class="topic"><span class="dot"></span>${LABEL[t.topic]}</span>`)
+    if (t.dueDate && !t.doneAt) {
+      const g = dateGroup(t.dueDate)
+      meta.push(`<span class="due${g === 'overdue' ? ' over' : g === 'today' ? ' today' : ''}">${dueLabel(t.dueDate)}</span>`)
+    }
+    for (const l of t.labels) meta.push(`<button type="button" class="chip" data-act="label" data-label="${esc(l)}" aria-label="Ver solo #${esc(l)}">#${esc(l)}</button>`)
+    if (t.doneAt) meta.push(`<span>${esc(t.doneBy)} · ${dayMonth(t.doneAt.slice(0, 10))}</span>`)
+    return `<div class="row${t.doneAt ? ' done' : ''}${flashing.has(t.id) ? ' flash' : ''}" data-id="${t.id}" style="--c: var(--${t.topic})">
+      <button type="button" class="check" role="checkbox" aria-checked="${!!t.doneAt}" aria-label="${esc(name(t))}"><span class="box"></span></button>
+      <div class="main">
+        <button type="button" class="title">${t.important ? '<span class="star" role="img" aria-label="Importante">★</span>' : ''}${esc(t.title)}</button>
+        ${meta.length ? `<div class="meta">${meta.join('')}</div>` : ''}
+      </div>
+      <span class="num" aria-hidden="true">#${t.number}</span>
+    </div>`
+  }
+
+  function topicView(shown) {
+    const searching = !!state.query.trim()
+    const filtering = searching || !!state.label
+    let html = ''
+    for (const tp of TOPICS) {
+      const pending = shown.filter((t) => t.topic === tp.id && !t.doneAt).sort(compareTasks)
+      const done = shown.filter((t) => t.topic === tp.id && t.doneAt).sort(byDoneDesc)
+      if (!pending.length && !done.length) continue
+      const all = tasks.filter((t) => t.topic === tp.id)
+      const allDone = all.filter((t) => t.doneAt).length
+      const open = searching || state.openDone.has(tp.id)
+      const frac = filtering ? '' : `<span class="frac"><span aria-hidden="true">${allDone}/${all.length}</span><span class="sr">, ${allDone} de ${all.length} hechos</span></span>`
+      html += `<section class="sec" style="--c: var(--${tp.id})">
+        <h2><span class="dot"></span>${tp.label}<span class="n">· ${pending.length}</span>${frac}</h2>
+        <div class="card">${pending.map((t) => rowHtml(t, false)).join('')}${
+          done.length ? `<button type="button" class="fold" data-act="fold" data-topic="${tp.id}" aria-expanded="${open}">${open ? '▾' : '▸'} Hechos · ${done.length}</button>${open ? done.map((t) => rowHtml(t, false)).join('') : ''}` : ''
+        }</div>
+      </section>`
+    }
+    return html
+  }
+
+  const GROUPS = [['overdue', 'Atrasados'], ['today', 'Hoy'], ['week', 'Esta semana'], ['later', 'Más adelante'], ['none', 'Sin fecha']]
+  function dateView(shown) {
+    const pending = shown.filter((t) => !t.doneAt)
+    let html = ''
+    for (const [g, label] of GROUPS) {
+      const rows = pending.filter((t) => dateGroup(t.dueDate) === g).sort(compareInGroup)
+      if (!rows.length) continue
+      if (g === 'none') {
+        const open = state.openNoDate || !!state.query.trim() || !!state.label
+        html += `<section class="sec"><h2><button type="button" class="fold-h" data-act="fold-none" aria-expanded="${open}">${open ? '▾' : '▸'} ${label}<span class="n">· ${rows.length}</span></button></h2>${
+          open ? `<div class="card">${rows.map((t) => rowHtml(t, true)).join('')}</div>` : ''
+        }</section>`
+      } else {
+        html += `<section class="sec${g === 'overdue' ? ' over' : ''}"><h2>${label}<span class="n">· ${rows.length}</span></h2><div class="card">${rows.map((t) => rowHtml(t, true)).join('')}</div></section>`
+      }
+    }
+    if (!html && tasks.length) html = '<p class="nothing">No queda nada pendiente.</p>'
+    return html
+  }
+
+  function render() {
+    const done = tasks.filter((t) => t.doneAt).length
+    $('#p1-count').textContent = countdown(household.moveDate)
+    $('#p1-progress').innerHTML = `<span class="bar" aria-hidden="true"><i style="width:${tasks.length ? Math.round((done / tasks.length) * 100) : 0}%"></i></span><span>${done} de ${tasks.length} hechos</span>`
+    for (const b of document.querySelectorAll('#p1 [data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === state.view))
+    const labelText = state.label && allLabels().find((l) => labelKey(l) === state.label)
+    if (state.label && !labelText) state.label = null
+    $('#p1-filters').innerHTML = state.label ? `<button type="button" class="chip on" data-act="clear-label" aria-label="Quitar el filtro #${esc(labelText)}">#${esc(labelText)} <span aria-hidden="true">✕</span></button>` : ''
+    const shown = tasks.filter(matches)
+    let html = state.view === 'topic' ? topicView(shown) : dateView(shown)
+    if (!html) html = tasks.length ? '<p class="nothing">Nada coincide.</p>' : '<p class="nothing">Aquí va todo lo de la mudanza. Escribe arriba lo primero que haya que hacer.</p>'
+    $('#p1-list').innerHTML = html
+    renderOverlay()
+  }
+
+  // ---------- Foco, resaltado y avisos ----------
+  const checks = () => [...document.querySelectorAll('#p1-list .check')]
+  const focusedIndex = () => checks().indexOf(document.activeElement)
+  function refocus(id, index) {
+    const same = id && document.querySelector(`#p1-list .row[data-id="${id}"] .check`)
+    if (same) { same.focus({ preventScroll: true }); return }
+    const all = checks()
+    if (index >= 0 && all.length) all[Math.min(index, all.length - 1)].focus({ preventScroll: true })
+  }
+  function flash(t) {
+    flashing.add(t.id)
+    setTimeout(() => flashing.delete(t.id), 1300)
+  }
+  function reveal(id) {
+    const row = document.querySelector(`#p1-list .row[data-id="${id}"]`)
+    if (!row) return
+    const scr = $('#p1-screen')
+    const r = row.getBoundingClientRect()
+    const s = scr.getBoundingClientRect()
+    const top = s.top + $('#p1-add').offsetHeight
+    if (r.top < top) scr.scrollTop -= top - r.top + 8
+    else if (r.bottom > s.bottom - 90) scr.scrollTop += r.bottom - (s.bottom - 90)
+  }
+  let toastTimer
+  function showToast(text, undo) {
+    clearTimeout(toastTimer)
+    state.toast = { text, undo }
+    renderToast()
+    toastTimer = setTimeout(() => { state.toast = null; renderToast() }, 5000)
+  }
+  function renderToast() {
+    const el = $('#p1-toast')
+    if (!state.toast) { el.innerHTML = ''; return }
+    el.innerHTML = state.toast.undo
+      ? `<div class="toast" role="status">${esc(state.toast.text)}<button type="button" id="p1-undo">Deshacer</button></div>`
+      : `<div class="toast plain" role="status">${esc(state.toast.text)}</div>`
+    const undo = $('#p1-undo')
+    if (undo) undo.addEventListener('click', () => { const fn = state.toast.undo; state.toast = null; renderToast(); fn() })
+  }
+
+  // ---------- Cambios ----------
+  function addText(text) {
+    let last = null
+    for (const e of parseEntry(text, TODAY)) {
+      const existing = tasks.find((t) => !t.doneAt && titleKey(t.title) === titleKey(e.title))
+      if (existing) {
+        flash(existing)
+        last = existing
+        showToast(`Ya estaba: ${name(existing)}`)
+        say(`Ya estaba en la lista: ${name(existing)}`)
+        continue
+      }
+      const t = { id: newId(), number: nextNumber++, title: e.title, topic: classify(e.title), notes: '', dueDate: e.dueDate, important: false, labels: cleanLabels(e.labels), doneAt: null, doneBy: null, createdBy: 'Ana', createdAt: TODAY }
+      tasks.push(t)
+      flash(t)
+      last = t
+      say(`Añadido a ${LABEL[t.topic]}: ${t.title}`)
+    }
+    if (!last) return
+    state.query = ''
+    state.label = null
+    state.searching = false
+    $('#p1-search').hidden = true
+    $('#p1-search-btn').setAttribute('aria-expanded', 'false')
+    if (last.doneAt) state.openDone.add(last.topic)
+    if (state.view === 'date' && !last.dueDate) state.openNoDate = true
+    render()
+    reveal(last.id)
+  }
+
+  function toggleDone(id) {
+    const t = byId(id)
+    const idx = focusedIndex()
+    if (t.doneAt) {
+      t.doneAt = null
+      t.doneBy = null
+      say(`${name(t)}: pendiente otra vez`)
+      render()
+      if (idx >= 0) refocus(id, idx)
+      return
+    }
+    t.doneAt = tick()
+    t.doneBy = 'Ana'
+    say(`${name(t)}: hecho`)
+    render()
+    if (idx >= 0) refocus(null, idx)
+    showToast('Hecho', () => {
+      t.doneAt = null
+      t.doneBy = null
+      flash(t)
+      render()
+      refocus(id, -1)
+      say(`${name(t)}: pendiente otra vez`)
+    })
+  }
+
+  function deleteTask(id) {
+    const t = byId(id)
+    const at = tasks.indexOf(t)
+    const idx = focusedIndex()
+    tasks.splice(at, 1)
+    state.sheet = null
+    say(`${name(t)}: borrado`)
+    render()
+    if (idx >= 0) refocus(null, idx)
+    showToast('Borrado', () => {
+      tasks.splice(at, 0, t)
+      flash(t)
+      render()
+      reveal(t.id)
+      refocus(t.id, -1)
+      say(`${name(t)}: vuelve a la lista`)
+    })
+  }
+
+  // ---------- Ficha ----------
+  function openSheet(id) {
+    const t = byId(id)
+    state.menu = false
+    state.sheet = { id, title: t.title, topic: t.topic, dueDate: t.dueDate ?? '', important: t.important, labels: [...t.labels], notes: t.notes, labelInput: '' }
+    renderOverlay()
+    $('#p1-overlay .sheet')?.focus()
+  }
+  function closeSheet() {
+    const s = state.sheet
+    if (!s) return
+    const t = byId(s.id)
+    const title = cap(collapse(s.title)).slice(0, 120)
+    if (title && titleKey(title) !== titleKey(t.title) && !t.doneAt && tasks.some((o) => o !== t && !o.doneAt && titleKey(o.title) === titleKey(title))) {
+      showToast('Ya hay un pendiente igual')
+      return
+    }
+    const before = JSON.stringify([t.title, t.topic, t.dueDate, t.important, t.labels, t.notes])
+    if (title) t.title = title
+    t.topic = s.topic
+    t.dueDate = s.dueDate || null
+    t.important = s.important
+    t.labels = cleanLabels(s.labels)
+    t.notes = s.notes.slice(0, 4000)
+    if (JSON.stringify([t.title, t.topic, t.dueDate, t.important, t.labels, t.notes]) !== before) flash(t)
+    state.sheet = null
+    render()
+    reveal(t.id)
+    refocus(t.id, -1)
+  }
+  function whoText(t) {
+    let s = `Apuntado por ${esc(t.createdBy)} el ${dayMonth(t.createdAt)}`
+    if (t.doneAt) s += ` · Hecho por ${esc(t.doneBy)} el ${dayMonth(t.doneAt.slice(0, 10))}`
+    return s
+  }
+  function linksHtml(notes) {
+    const urls = notes.match(/https?:\/\/[^\s<>"]+/g) ?? []
+    return urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, ''))}</a>`).join('')
+  }
+  function suggHtml() {
+    const s = state.sheet
+    const k = labelKey(s.labelInput)
+    const have = new Set(s.labels.map(labelKey))
+    if (s.labels.length >= 5) return ''
+    return allLabels().filter((l) => !have.has(labelKey(l)) && labelKey(l).startsWith(k)).slice(0, 6)
+      .map((l) => `<button type="button" data-act="add-label" data-label="${esc(l)}">+ #${esc(l)}</button>`).join('')
+  }
+  function addLabel(text) {
+    const s = state.sheet
+    s.labels = cleanLabels([...s.labels, text])
+    s.labelInput = ''
+    renderOverlay()
+    $('#p1-s-label')?.focus()
+  }
+  function sheetHtml() {
+    const s = state.sheet
+    const t = byId(s.id)
+    return `<div class="scrim" data-act="close-sheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="Pendiente #${t.number}" tabindex="-1">
+      <div class="grabber"></div>
+      <div class="field"><label for="p1-s-title">Pendiente #${t.number}</label><textarea class="in" id="p1-s-title" rows="2" maxlength="120">${esc(s.title)}</textarea></div>
+      <div class="field"><span class="label" id="p1-s-topic">Tema</span><div class="topics" role="group" aria-labelledby="p1-s-topic">${TOPICS.map((tp) =>
+        `<button type="button" data-act="topic" data-topic="${tp.id}" style="--c: var(--${tp.id})" aria-pressed="${tp.id === s.topic}"><span class="dot"></span>${tp.label}</button>`).join('')}</div></div>
+      <div class="field"><label for="p1-s-due">Fecha</label><div class="daterow"><input class="in" type="date" id="p1-s-due" value="${s.dueDate}" />${
+        s.dueDate ? '<button type="button" class="link" data-act="clear-due">Quitar</button>' : ''}</div></div>
+      <div class="field"><button type="button" class="imp" id="p1-s-imp" data-act="important" aria-pressed="${s.important}"><span class="s" aria-hidden="true">★</span>Importante</button></div>
+      <div class="field"><label for="p1-s-label">Etiquetas</label><div class="labels-edit">${s.labels.map((l) =>
+        `<span class="chip">#${esc(l)}<button type="button" data-act="unlabel" data-label="${esc(l)}" aria-label="Quitar #${esc(l)}">✕</button></span>`).join('')}${
+        s.labels.length < 5 ? `<input id="p1-s-label" value="${esc(s.labelInput)}" placeholder="${s.labels.length ? '' : 'acá, urgente…'}" autocomplete="off" />` : ''}</div><div class="sugg" id="p1-s-sugg">${suggHtml()}</div></div>
+      <div class="field"><label for="p1-s-notes">Notas</label><textarea class="in" id="p1-s-notes" rows="3" maxlength="4000" placeholder="Detalles, enlaces, lo que averiguaste…">${esc(s.notes)}</textarea><div class="links" id="p1-s-links">${linksHtml(s.notes)}</div></div>
+      <p class="who">${whoText(t)}</p>
+      <div class="sheet-actions"><button class="btn danger-text" type="button" data-act="delete">Borrar</button><button class="btn primary" type="button" data-act="save">Listo</button></div>
+    </div></div>`
+  }
+
+  function renderOverlay() {
+    const overlay = $('#p1-overlay')
+    $('#p1-menu-btn').setAttribute('aria-expanded', String(state.menu))
+    if (state.sheet) {
+      const prev = overlay.querySelector('.sheet')
+      const scroll = prev ? prev.scrollTop : 0
+      const focusId = document.activeElement?.id
+      overlay.innerHTML = sheetHtml()
+      overlay.querySelector('.sheet').scrollTop = scroll
+      if (focusId && overlay.querySelector(`#${focusId}`)) overlay.querySelector(`#${focusId}`).focus({ preventScroll: true })
+      return
+    }
+    if (state.help) {
+      overlay.innerHTML = `<div class="scrim center" data-act="close-help"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="p1-help-h" tabindex="-1">
+        <h3 id="p1-help-h">Atajos de teclado</h3>
+        <dl class="keys">
+          <dt><kbd>/</kbd> o <kbd>N</kbd></dt><dd>Añadir…</dd>
+          <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Recorrer la lista</dd>
+          <dt><kbd>Espacio</kbd></dt><dd>Marcar o desmarcar</dd>
+          <dt><kbd>E</kbd> o <kbd>Intro</kbd></dt><dd>Abrir la ficha</dd>
+          <dt><kbd>Supr</kbd></dt><dd>Borrar (con «Deshacer»)</dd>
+          <dt><kbd>?</kbd></dt><dd>Estos atajos</dd>
+        </dl>
+        <div class="actions"><button class="btn secondary" type="button" data-act="close-help-btn">Cerrar</button></div>
+      </div></div>`
+      return
+    }
+    if (state.menu) {
+      overlay.innerHTML = `<div class="scrim clear" data-act="close-menu"></div><div class="menu" role="menu" aria-label="Menú">
+        <button type="button" role="menuitem" data-act="noop">Ajustes</button>
+        <button type="button" role="menuitem" data-act="help">Atajos de teclado</button>
+        <button type="button" role="menuitem" data-act="noop">Salir</button>
+      </div>`
+      return
+    }
+    overlay.innerHTML = ''
+  }
+
+  // ---------- Campo de añadir ----------
+  const input = $('#p1-input')
+  function grow() {
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight + 2, 140)}px`
+  }
+  function submit() {
+    if (!input.value.trim()) return
+    addText(input.value)
+    input.value = ''
+    grow()
+  }
+  input.addEventListener('input', grow)
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() }
+  })
+  $('#p1-add').addEventListener('submit', (e) => { e.preventDefault(); submit() })
+
+  // ---------- Vistas, búsqueda y filtro ----------
+  for (const b of document.querySelectorAll('#p1 [data-view]')) b.addEventListener('click', () => { state.view = b.dataset.view; render() })
+  function setSearching(on) {
+    state.searching = on
+    state.query = ''
+    $('#p1-q').value = ''
+    $('#p1-search').hidden = !on
+    $('#p1-search-btn').setAttribute('aria-expanded', String(on))
+    render()
+    if (on) $('#p1-q').focus()
+    else $('#p1-search-btn').focus()
+  }
+  $('#p1-search-btn').addEventListener('click', () => setSearching(!state.searching))
+  $('#p1-q-close').addEventListener('click', () => setSearching(false))
+  $('#p1-q').addEventListener('input', (e) => { state.query = e.target.value; render() })
+  $('#p1-q').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setSearching(false) } })
+  $('#p1-filters').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-act="clear-label"]')) return
+    state.label = null
+    render()
+    say('Sin filtro')
+  })
+
+  // ---------- Lista, ficha y menú ----------
+  $('#p1-list').addEventListener('click', (e) => {
+    const row = e.target.closest('.row')
+    if (e.target.closest('.check')) { toggleDone(row.dataset.id); return }
+    const act = e.target.closest('[data-act]')
+    if (act?.dataset.act === 'label') {
+      state.label = labelKey(act.dataset.label)
+      render()
+      say(`Solo #${act.dataset.label}`)
+      $('#p1-screen').scrollTop = 0
+      return
+    }
+    if (act?.dataset.act === 'fold') {
+      const id = act.dataset.topic
+      if (state.openDone.has(id)) state.openDone.delete(id)
+      else state.openDone.add(id)
+      render()
+      document.querySelector(`#p1-list [data-act="fold"][data-topic="${id}"]`)?.focus({ preventScroll: true })
+      return
+    }
+    if (act?.dataset.act === 'fold-none') {
+      state.openNoDate = !state.openNoDate
+      render()
+      document.querySelector('#p1-list [data-act="fold-none"]')?.focus({ preventScroll: true })
+      return
+    }
+    if (row) openSheet(row.dataset.id)
+  })
+  $('#p1-menu-btn').addEventListener('click', () => {
+    state.menu = !state.menu
+    renderOverlay()
+    if (state.menu) $('#p1-overlay [role="menuitem"]').focus()
+  })
+
+  $('#p1-overlay').addEventListener('input', (e) => {
+    const s = state.sheet
+    if (!s) return
+    if (e.target.id === 'p1-s-title') s.title = e.target.value
+    if (e.target.id === 'p1-s-notes') { s.notes = e.target.value; $('#p1-s-links').innerHTML = linksHtml(s.notes) }
+    if (e.target.id === 'p1-s-label') { s.labelInput = e.target.value; $('#p1-s-sugg').innerHTML = suggHtml() }
+    if (e.target.id === 'p1-s-due') { s.dueDate = e.target.value; renderOverlay() }
+  })
+  $('#p1-overlay').addEventListener('keydown', (e) => {
+    if (e.target.id !== 'p1-s-label') return
+    if ((e.key === 'Enter' || e.key === ',') && e.target.value.trim()) { e.preventDefault(); addLabel(e.target.value) }
+    else if (e.key === 'Backspace' && !e.target.value && state.sheet.labels.length) { state.sheet.labels.pop(); renderOverlay(); $('#p1-s-label')?.focus() }
+  })
+  $('#p1-overlay').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')
+    if (!act) return
+    const a = act.dataset.act
+    if ((a === 'close-sheet' || a === 'close-help' || a === 'close-menu') && e.target !== act) return
+    if (a === 'close-sheet' || a === 'save') { closeSheet(); return }
+    if (a === 'delete') { deleteTask(state.sheet.id); return }
+    if (a === 'close-help' || a === 'close-help-btn') { state.help = false; renderOverlay(); return }
+    if (a === 'close-menu' || a === 'noop') { state.menu = false; renderOverlay(); $('#p1-menu-btn').focus(); return }
+    if (a === 'help') { state.menu = false; state.help = true; renderOverlay(); $('#p1-overlay .dialog').focus(); return }
+    const s = state.sheet
+    if (!s) return
+    if (a === 'topic') s.topic = act.dataset.topic
+    if (a === 'clear-due') s.dueDate = ''
+    if (a === 'important') s.important = !s.important
+    if (a === 'unlabel') s.labels = s.labels.filter((l) => l !== act.dataset.label)
+    if (a === 'add-label') { addLabel(act.dataset.label); return }
+    renderOverlay()
+    if (a === 'clear-due') $('#p1-s-due').focus()
+    else if (a === 'unlabel') $('#p1-s-label')?.focus()
+    else document.querySelector(`#p1-overlay [data-act="${a}"]${a === 'topic' ? `[data-topic="${s.topic}"]` : ''}`)?.focus()
+  })
+
+  // ---------- Teclado ----------
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.sheet) closeSheet()
+      else if (state.menu || state.help) { state.menu = false; state.help = false; renderOverlay(); $('#p1-menu-btn').focus() }
+      return
+    }
+    if (state.sheet || state.menu || state.help) return
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+    const el = e.target
+    if (!(el === document.body || el.closest('#p1'))) return
+    if (el.matches('input, textarea, select, [contenteditable]')) return
+    const check = el.closest('.check')
+    if (e.key === '/' || e.key === 'n' || e.key === 'N') { e.preventDefault(); input.focus(); return }
+    if (e.key === '?') { e.preventDefault(); state.help = true; renderOverlay(); $('#p1-overlay .dialog').focus(); return }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const all = checks()
+      if (!all.length) return
+      e.preventDefault()
+      const i = all.indexOf(check)
+      const next = i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))
+      all[next].focus({ preventScroll: true })
+      reveal(all[next].closest('.row').dataset.id)
+      return
+    }
+    if (!check) return
+    const id = check.closest('.row').dataset.id
+    if (e.key === 'e' || e.key === 'E' || e.key === 'Enter') { e.preventDefault(); openSheet(id); return }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteTask(id) }
+  })
+
+  render()
+</script>
+</body>
+</html>

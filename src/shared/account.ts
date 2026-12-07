@@ -1,6 +1,6 @@
 // Accounts: the email is the user name, and the name is how the household
 // sees you. Shared by the forms and the server.
-import { charLength, collapse, hasControlCharacters } from './text'
+import { charLength, collapse, hasControlCharacters, hasVisibleCharacters } from './text'
 import { z } from './zod'
 
 export const EMAIL_MAX_LENGTH = 254
@@ -57,7 +57,7 @@ export function checkName(raw: unknown): FieldCheck {
   if (charLength(name) > NAME_MAX_LENGTH) {
     return { ok: false, error: `El nombre puede tener como mucho ${NAME_MAX_LENGTH} caracteres.` }
   }
-  if (hasControlCharacters(name)) {
+  if (hasControlCharacters(name) || !hasVisibleCharacters(name)) {
     return { ok: false, error: 'El nombre tiene caracteres que no valen.' }
   }
   return { ok: true, value: name }

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { APP_VERSION } from '../shared/version'
 import { createApp } from './app'
-import { hashPassword } from './auth'
+import { hashPassword, prepareDummyHash } from './auth'
 import { loadConfig, missingDatabaseMessage } from './config'
 import { ensureDevAccounts } from './devAccounts'
 import { Accounts } from './domain/accounts'
@@ -40,6 +40,8 @@ try {
 }
 
 const accounts = new Accounts(sql)
+// An unknown email must take as long as a known one from the first login on.
+await prepareDummyHash()
 
 // Development only: the two accounts of .env.example, so there is always a way in.
 if (config.devAccounts.length > 0) {

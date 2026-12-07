@@ -76,4 +76,19 @@ describe('checkName', () => {
     expect(checkName('Ana\u0000')).toMatchObject({ ok: false })
     expect(checkName('Ana\u0007María')).toMatchObject({ ok: false })
   })
+
+  it('refuses names that turn around or cannot be seen', () => {
+    const invalid = { ok: false, error: 'El nombre tiene caracteres que no valen.' }
+    expect(checkName('\u202Eana')).toEqual(invalid)
+    expect(checkName('Ana\u2066x')).toEqual(invalid)
+    expect(checkName('\u200B')).toEqual(invalid)
+    expect(checkName('\u200D')).toEqual(invalid)
+    // A BOM counts as a space, and spaces of more go.
+    expect(checkName('\uFEFFAna')).toEqual({ ok: true, value: 'Ana' })
+  })
+
+  it('keeps emoji made of several, joined', () => {
+    expect(checkName('Ana 👩‍💻')).toEqual({ ok: true, value: 'Ana 👩‍💻' })
+    expect(checkName('🐕')).toEqual({ ok: true, value: '🐕' })
+  })
 })

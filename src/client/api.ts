@@ -1,0 +1,131 @@
+import type {
+  ApiErrorBody,
+  ApiErrorCode,
+  LoginBody,
+  RegisterBody,
+  SessionInfo,
+  UpdateMeResponse,
+} from '../shared/api'
+import type { HouseholdSnapshot } from '../shared/household'
+
+/** An API failure with a message that can be shown to the user as is. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: ApiErrorCode | 'network'
+  readonly retryAfterSeconds: number | undefined
+  readonly details: string[] | undefined
+
+  constructor(status: number, body: ApiErrorBody | null, fallback: string) {
+    super(body?.error ?? fallback)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = status === 0 ? 'network' : (body?.code ?? 'server_error')
+    this.retryAfterSeconds = body?.retryAfterSeconds
+    this.details = body?.details
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null
+
+/** Called when an API request answers 401: the session is gone. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler
+}
+
+function isErrorBody(value: unknown): value is ApiErrorBody {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { error?: unknown }).error === 'string'
+  )
+}
+
+export interface RequestOptions {
+  signal?: AbortSignal
+  headers?: Record<string, string>
+}
+
+/**
+ * An answer that takes longer than this is taken as lost, as with no
+ * connection: with bad signal a request can hang for minutes, and the changes
+ * of the household wait behind it. They are tried again later.
+ */
+export const REQUEST_TIMEOUT_MS = 20_000
+
+/** The raw answer, for callers that need the status or headers (ETag, 304). */
+export async function send(
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {},
+): Promise<Response> {
+  const { signal } = options
+  const controller = new AbortController()
+  const stop = () => controller.abort(signal?.reason)
+  if (signal?.aborted) stop()
+  signal?.addEventListener('abort', stop)
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    return await fetch(`/api${path}`, {
+      method,
+      // Always JSON: the server rejects writes that are not (CSRF guard).
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        ...options.headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'same-origin',
+      signal: controller.signal,
+    })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw new ApiError(0, null, 'No hay conexión con el servidor.')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', stop)
+  }
+}
+
+/** Turns a failed response into an ApiError (and reports a lost session). */
+export async function failure(res: Response, path: string): Promise<ApiError> {
+  const data: unknown = await res.json().catch(() => null)
+  if (res.status === 401 && !path.startsWith('/auth/')) unauthorizedHandler?.()
+  return new ApiError(
+    res.status,
+    isErrorBody(data) ? data : null,
+    `El servidor respondió con un error (${res.status}).`,
+  )
+}
+
+export async function request<T>(
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {},
+): Promise<T> {
+  const res = await send(method, path, body, options)
+  if (!res.ok) throw await failure(res, path)
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+export const authApi = {
+  session: () => request<SessionInfo>('GET', '/auth/session'),
+  login: (body: LoginBody) => request<SessionInfo>('POST', '/auth/login', body),
+  register: (body: RegisterBody) => request<SessionInfo>('POST', '/auth/register', body),
+  logout: () => request<void>('POST', '/auth/logout'),
+}
+
+export const householdApi = {
+  /** The household, or null when it has not changed since the copy with this ETag (304). */
+  async get(tag?: string, options: RequestOptions = {}): Promise<HouseholdSnapshot | null> {
+    const headers: Record<string, string> = tag ? { 'if-none-match': tag } : {}
+    const res = await send('GET', '/household', undefined, { ...options, headers })
+    if (res.status === 304) return null
+    if (!res.ok) throw await failure(res, '/household')
+    return (await res.json()) as HouseholdSnapshot
+  },
+  /** A new name for the account: how the household sees you. */
+  updateMe: (name: string) => request<UpdateMeResponse>('PATCH', '/me', { name }),
+}

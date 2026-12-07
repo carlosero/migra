@@ -1,0 +1,137 @@
+.dialog {
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  width: calc(100% - 2 * var(--space-6));
+  max-width: 26rem;
+  max-height: calc(var(--visible-height, 100dvh) - 2 * var(--space-5));
+  overflow: auto;
+}
+
+/*
+ * Centered in the part of the screen in sight: with a phone's keyboard open,
+ * above it (the variables come from ui/viewport.ts).
+ */
+.dialog:modal {
+  top: var(--visible-top, 0px);
+  bottom: var(--keyboard-inset, 0px);
+}
+
+.dialog::backdrop {
+  background: var(--scrim);
+}
+
+.dialog[open] {
+  animation: appear var(--duration-base) var(--ease-out);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 22px var(--space-5) 18px;
+}
+
+.title {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.description {
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: var(--space-2);
+}
+
+.grabber {
+  display: none;
+}
+
+/*
+ * A bottom sheet on phones; a centered dialog on wider screens. With the
+ * keyboard open the sheet sits on top of it, and the safe area is then under
+ * the keyboard.
+ */
+@media (max-width: 599px) {
+  .sheet {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    max-height: calc(var(--visible-height, 100dvh) - var(--space-7));
+  }
+
+  .sheet .panel {
+    padding: 10px calc(var(--space-5) + env(safe-area-inset-right))
+      calc(30px + env(safe-area-inset-bottom)) calc(var(--space-5) + env(safe-area-inset-left));
+  }
+
+  :root[data-keyboard] .sheet .panel {
+    padding-bottom: var(--space-4);
+  }
+
+  .sheet .grabber {
+    display: block;
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--line);
+    margin: 0 auto 4px;
+  }
+
+  .sheet[open] {
+    animation: slide-up var(--duration-base) var(--ease-out);
+  }
+}
+
+@media (min-width: 600px) {
+  .sheet {
+    max-width: 28rem;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* Focus on the box itself (initialFocus="dialog") needs no ring. */
+.dialog:focus,
+.dialog:focus-visible {
+  outline: none;
+}

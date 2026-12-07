@@ -1,7 +1,7 @@
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { checkEmail, checkName, checkNewPassword, normalizeEmail } from '../../shared/account'
+import { checkEmail, checkName, checkNewPassword } from '../../shared/account'
 import type { ApiErrorBody, SessionInfo } from '../../shared/api'
 import { canonicalTimeZone } from '../../shared/household'
 import {
@@ -13,7 +13,7 @@ import {
   verifyPassword,
 } from '../auth'
 import type { Accounts, SessionUser } from '../domain/accounts'
-import type { AuthLimiters, LimitDecision } from '../limits'
+import { type AuthLimiters, ipLimitKey, type LimitDecision } from '../limits'
 
 /** What the session middleware leaves for the routes. */
 export interface AppEnv {
@@ -43,8 +43,26 @@ export function clientIp(c: Context): string {
   }
 }
 
+/**
+ * Over https (production) the cookie is `__Host-migra_session`: only this exact
+ * host can set it, so another site of the same domain cannot plant a session.
+ */
+function cookiePrefix(secure: boolean): 'host' | undefined {
+  return secure ? 'host' : undefined
+}
+
 function cookieOptions(secure: boolean) {
-  return { httpOnly: true, secure, sameSite: 'Lax', path: '/' } as const
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: 'Lax',
+    path: '/',
+    prefix: cookiePrefix(secure),
+  } as const
+}
+
+function readSessionCookie(c: Context, deps: AuthDeps): string | undefined {
+  return getCookie(c, SESSION_COOKIE, cookiePrefix(deps.secureCookies))
 }
 
 function setSessionCookie(c: Context, deps: AuthDeps, token: string, expiresAt: number): void {
@@ -61,7 +79,7 @@ function setSessionCookie(c: Context, deps: AuthDeps, token: string, expiresAt: 
 export function loadSession(deps: AuthDeps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     c.set('user', null)
-    const token = getCookie(c, SESSION_COOKIE)
+    const token = readSessionCookie(c, deps)
     if (isWellFormedSessionToken(token)) {
       const session = await deps.accounts.findSession(token)
       if (session) {
@@ -129,6 +147,10 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   async function startSession(c: Context, user: SessionUser): Promise<SessionInfo> {
+    // The session this browser had (another account, or one «Salir» could not
+    // close without a network) is replaced: it is closed, not left open.
+    const previous = readSessionCookie(c, deps)
+    if (isWellFormedSessionToken(previous)) await deps.accounts.deleteSession(previous)
     const token = await deps.accounts.createSession(user.id)
     setSessionCookie(c, deps, token, deps.now() + SESSION_TTL_MS)
     return sessionInfo(user, deps.signupOpen)
@@ -143,9 +165,9 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
         403,
       )
     }
-    const ip = clientIp(c)
-    const decision = deps.limiters.signupByIp.check(ip, deps.now())
-    if (!decision.allowed) return tooManyAttempts(c, decision)
+    const ip = ipLimitKey(clientIp(c))
+    const blocked = deps.limiters.signupByIp.check(ip, deps.now())
+    if (!blocked.allowed) return tooManyAttempts(c, blocked)
 
     const body = await readFields(c)
     const name = checkName(body.name)
@@ -159,27 +181,34 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
       )
     }
 
-    const passwordHash = await hashPassword(password.value, deps.bcryptCost)
-    const account = { name: name.value, email: email.value, passwordHash }
-    const timezone = canonicalTimeZone(body.timezone) ?? 'UTC'
-    const user = await deps.accounts.createWithHousehold(account, timezone)
-    if (user === 'email_taken') {
-      return c.json<ApiErrorBody>(
-        {
-          error: 'Ya hay una cuenta con ese correo. Si es tuya, entra con tu contraseña.',
-          code: 'email_taken',
-        },
-        409,
-      )
+    // Every attempt counts, an email already taken too (hashing is the
+    // expensive part), and it counts from now: no await before taking it.
+    const attempt = deps.limiters.signupByIp.start(ip, deps.now())
+    if (!attempt.allowed) return tooManyAttempts(c, attempt)
+    try {
+      const passwordHash = await hashPassword(password.value, deps.bcryptCost)
+      const account = { name: name.value, email: email.value, passwordHash }
+      const timezone = canonicalTimeZone(body.timezone) ?? 'UTC'
+      const user = await deps.accounts.createWithHousehold(account, timezone)
+      if (user === 'email_taken') {
+        return c.json<ApiErrorBody>(
+          {
+            error: 'Ya hay una cuenta con ese correo. Si es tuya, entra con tu contraseña.',
+            code: 'email_taken',
+          },
+          409,
+        )
+      }
+      return c.json<SessionInfo>(await startSession(c, user), 201)
+    } finally {
+      deps.limiters.signupByIp.finish(ip, deps.now(), true)
     }
-    deps.limiters.signupByIp.hit(ip, deps.now())
-    return c.json<SessionInfo>(await startSession(c, user), 201)
   })
 
   app.post('/login', async (c) => {
-    const ip = clientIp(c)
-    const byIp = deps.limiters.loginByIp.check(ip, deps.now())
-    if (!byIp.allowed) return tooManyAttempts(c, byIp)
+    const ip = ipLimitKey(clientIp(c))
+    const blocked = deps.limiters.loginByIp.check(ip, deps.now())
+    if (!blocked.allowed) return tooManyAttempts(c, blocked)
 
     const body = await readFields(c)
     if (
@@ -195,32 +224,52 @@ export function authRoutes(deps: AuthDeps): Hono<AppEnv> {
       )
     }
 
-    // A malformed email cannot belong to anyone: it fails like a wrong one.
+    // A malformed email cannot belong to anyone: it fails like a wrong one
+    // (and, belonging to no one, it has no account to block).
     const email = checkEmail(body.email)
-    const accountKey = email.ok ? email.value : normalizeEmail(body.email)
-    const byAccount = deps.limiters.loginByAccount.check(accountKey, deps.now())
-    if (!byAccount.allowed) return tooManyAttempts(c, byAccount)
+    const accountKey = email.ok ? email.value : null
 
-    const user = email.ok ? await deps.accounts.findUserByEmail(email.value) : null
-    const valid = await verifyPassword(body.password, user?.passwordHash ?? null, deps.bcryptCost)
-    if (!user || !valid) {
-      deps.limiters.loginByIp.hit(ip, deps.now())
-      deps.limiters.loginByAccount.hit(accountKey, deps.now())
-      return c.json<ApiErrorBody>(
-        { error: 'El correo o la contraseña no son correctos.', code: 'wrong_credentials' },
-        401,
-      )
+    // The attempt counts from now, on the IP and on the account: attempts
+    // sent at the same time cannot all pass before any of them has failed.
+    const byIp = deps.limiters.loginByIp.start(ip, deps.now())
+    if (!byIp.allowed) return tooManyAttempts(c, byIp)
+    const byAccount = accountKey
+      ? deps.limiters.loginByAccount.start(accountKey, deps.now())
+      : ({ allowed: true } as const)
+    if (!byAccount.allowed) {
+      deps.limiters.loginByIp.finish(ip, deps.now(), false)
+      return tooManyAttempts(c, byAccount)
     }
 
-    deps.limiters.loginByIp.clear(ip)
-    deps.limiters.loginByAccount.clear(accountKey)
-    await deps.accounts.recordLogin(user.id)
-    return c.json<SessionInfo>(await startSession(c, user))
+    let outcome: 'ok' | 'wrong' | 'error' = 'error'
+    try {
+      const user = email.ok ? await deps.accounts.findUserByEmail(email.value) : null
+      const valid = await verifyPassword(body.password, user?.passwordHash ?? null, deps.bcryptCost)
+      if (!user || !valid) {
+        outcome = 'wrong'
+        return c.json<ApiErrorBody>(
+          { error: 'El correo o la contraseña no son correctos.', code: 'wrong_credentials' },
+          401,
+        )
+      }
+      outcome = 'ok'
+      await deps.accounts.recordLogin(user.id)
+      return c.json<SessionInfo>(await startSession(c, user))
+    } finally {
+      // Only failures count. Getting in clears the account's failures, never
+      // the IP's: logging in to one's own account does not reset a guess.
+      const failed = outcome === 'wrong'
+      deps.limiters.loginByIp.finish(ip, deps.now(), failed)
+      if (accountKey) {
+        deps.limiters.loginByAccount.finish(accountKey, deps.now(), failed)
+        if (outcome === 'ok') deps.limiters.loginByAccount.clear(accountKey)
+      }
+    }
   })
 
   // «Salir» always works: without a session there is nothing to close.
   app.post('/logout', async (c) => {
-    const token = getCookie(c, SESSION_COOKIE)
+    const token = readSessionCookie(c, deps)
     if (token) await deps.accounts.deleteSession(token)
     deleteCookie(c, SESSION_COOKIE, cookieOptions(deps.secureCookies))
     return c.body(null, 204)

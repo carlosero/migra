@@ -23,20 +23,25 @@ const dummyHashes = new Map<number, Promise<string>>()
  * Compares a password with a stored hash. Without a hash (unknown email) it
  * still runs bcrypt against a throwaway hash, so both cases take about as long.
  */
+/**
+ * Makes the stand-in hash ahead (at start): otherwise the first unknown email
+ * after a start would take twice as long, which tells it apart.
+ */
+export function prepareDummyHash(cost = BCRYPT_COST): Promise<string> {
+  let dummy = dummyHashes.get(cost)
+  if (!dummy) {
+    dummy = bcrypt.hash(randomBytes(16).toString('hex'), cost)
+    dummyHashes.set(cost, dummy)
+  }
+  return dummy
+}
+
 export async function verifyPassword(
   password: string,
   hash: string | null,
   cost = BCRYPT_COST,
 ): Promise<boolean> {
-  let target = hash
-  if (target === null) {
-    let dummy = dummyHashes.get(cost)
-    if (!dummy) {
-      dummy = bcrypt.hash(randomBytes(16).toString('hex'), cost)
-      dummyHashes.set(cost, dummy)
-    }
-    target = await dummy
-  }
+  const target = hash ?? (await prepareDummyHash(cost))
   // bcrypt ignores bytes beyond 72: a longer password could match a shorter one.
   const tooLong = passwordBytes(password) > PASSWORD_MAX_BYTES
   const matches = await bcrypt.compare(password, target).catch(() => false)

@@ -39,6 +39,11 @@ async function signedIn(app: Hono<AppEnv>, cookie: string): Promise<boolean> {
   return ((await res.json()) as { authenticated: boolean }).authenticated
 }
 
+/** The status of a request (app.request may answer without a promise). */
+async function statusOf(app: Hono<AppEnv>, path: string, init: RequestInit): Promise<number> {
+  return (await app.request(path, init)).status
+}
+
 async function count(sql: Sql, table: 'sessions' | 'households' | 'users'): Promise<number> {
   return only(await sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`)).n
 }
@@ -247,11 +252,25 @@ describe('POST /api/auth/login', () => {
     expect(user.last_login_at).toBeInstanceOf(Date)
   })
 
-  it('marks the cookie Secure in production', async () => {
-    const { app, register } = await makeTestApp({ production: true })
-    await register()
+  it('uses a Secure __Host- cookie in production, and ignores one without the prefix', async () => {
+    const { app } = await makeTestApp({ production: true })
+    const created = await app.request('/api/auth/register', newAccount({}))
+    expect(created.status).toBe(201)
     const res = await app.request('/api/auth/login', credentials(TEST_EMAIL, TEST_PASSWORD))
-    expect(res.headers.get('set-cookie')).toContain('Secure')
+    const setCookie = res.headers.get('set-cookie') ?? ''
+    expect(setCookie).toMatch(/^__Host-migra_session=[A-Za-z0-9_-]{43};/)
+    expect(setCookie).toContain('Secure')
+    expect(setCookie).toContain('HttpOnly')
+    expect(setCookie).toContain('Path=/')
+    expect(setCookie).not.toContain('Domain')
+    const pair = setCookie.split(';')[0] ?? ''
+    expect(await signedIn(app, pair)).toBe(true)
+    // Planted without the prefix (by another site of the same domain): no session.
+    expect(await signedIn(app, pair.replace('__Host-', ''))).toBe(false)
+
+    const out = await app.request('/api/auth/logout', jsonInit('POST', undefined, { cookie: pair }))
+    expect(out.headers.get('set-cookie')).toMatch(/^__Host-migra_session=;/)
+    expect(await signedIn(app, pair)).toBe(false)
   })
 
   it('gives the same 401 for a wrong password and for an unknown email', async () => {
@@ -412,6 +431,19 @@ describe('sessions', () => {
     expect(await signedIn(app, laptop)).toBe(false)
   })
 
+  it('replaced by logging in again in the same browser are closed', async () => {
+    const { app, register, sql } = await makeTestApp()
+    const before = await register()
+    const res = await app.request(
+      '/api/auth/login',
+      credentials(TEST_EMAIL, TEST_PASSWORD, { cookie: before }),
+    )
+    expect(res.status).toBe(200)
+    expect(await signedIn(app, before)).toBe(false)
+    expect(await signedIn(app, sessionCookie(res))).toBe(true)
+    expect(await count(sql, 'sessions')).toBe(1)
+  })
+
   it('follow the account to another household from the next request', async () => {
     const { app, register, sql } = await makeTestApp()
     const cookie = await register()
@@ -523,5 +555,77 @@ describe('CSRF guard', () => {
     const { app } = await makeTestApp()
     const res = await app.request('/api/auth/session', { headers: { origin: 'https://x.example' } })
     expect(res.status).toBe(200)
+  })
+})
+
+describe('limits against abuse', () => {
+  it('counts logins sent at the same time: they cannot all pass before one fails', async () => {
+    const { app, register } = await makeTestApp()
+    await register()
+    const headers = { 'cf-connecting-ip': '203.0.113.20' }
+    const statuses = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        statusOf(app, '/api/auth/login', credentials(TEST_EMAIL, 'mal', headers)),
+      ),
+    )
+    expect(statuses.filter((status) => status === 401).length).toBeLessThanOrEqual(5)
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(7)
+  })
+
+  it('counts sign-ups sent at the same time', async () => {
+    const { app } = await makeTestApp()
+    const headers = { 'cf-connecting-ip': '203.0.113.21' }
+    const statuses = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        statusOf(app, '/api/auth/register', newAccount({ email: `n${i}@example.com` }, headers)),
+      ),
+    )
+    expect(statuses.filter((status) => status === 201).length).toBeLessThanOrEqual(5)
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('counts sign-ups with an email already taken, so they cannot be used to look up accounts', async () => {
+    const { app, register } = await makeTestApp()
+    await register()
+    const headers = { 'cf-connecting-ip': '203.0.113.22' }
+    for (let i = 0; i < 5; i++) {
+      const res = await app.request('/api/auth/register', newAccount({}, headers))
+      expect(res.status).toBe(409)
+    }
+    const blocked = await app.request('/api/auth/register', newAccount({}, headers))
+    expect(blocked.status).toBe(429)
+  })
+
+  it('does not forget the failures of an IP when someone gets in from it', async () => {
+    const { app, register } = await makeTestApp()
+    await register()
+    await register({ email: 'yo@example.com' })
+    const headers = { 'cf-connecting-ip': '203.0.113.23' }
+    const attempt = (email: string, password: string) =>
+      statusOf(app, '/api/auth/login', credentials(email, password, headers))
+    for (let i = 0; i < 4; i++) expect(await attempt(TEST_EMAIL, 'mal')).toBe(401)
+    expect(await attempt('yo@example.com', TEST_PASSWORD)).toBe(200)
+    expect(await attempt(TEST_EMAIL, 'mal')).toBe(401)
+    expect(await attempt('yo@example.com', TEST_PASSWORD)).toBe(429)
+  })
+
+  it('counts every address of one IPv6 /64 as the same visitor', async () => {
+    const { app, register } = await makeTestApp()
+    await register()
+    for (let i = 0; i < 5; i++) {
+      const headers = { 'cf-connecting-ip': `2001:db8:1:2::${i + 1}` }
+      const res = await app.request('/api/auth/login', credentials(TEST_EMAIL, 'mal', headers))
+      expect(res.status).toBe(401)
+    }
+    const sameBlock = await app.request(
+      '/api/auth/login',
+      credentials(TEST_EMAIL, TEST_PASSWORD, { 'cf-connecting-ip': '2001:db8:1:2:ffff::9' }),
+    )
+    expect(sameBlock.status).toBe(429)
+    const otherBlock = await app.request(
+      '/api/auth/login',
+      credentials(TEST_EMAIL, TEST_PASSWORD, { 'cf-connecting-ip': '2001:db8:1:3::9' }),
+    )
+    expect(otherBlock.status).toBe(200)
   })
 })

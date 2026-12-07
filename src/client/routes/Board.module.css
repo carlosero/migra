@@ -1,0 +1,53 @@
+/* The list screen, after docs/boceto.html (screens 1 and 2). */
+
+/* About 680px wide at most, and clear of the notch and the home indicator. */
+.page {
+  max-width: calc(var(--content-width) + env(safe-area-inset-left) + env(safe-area-inset-right));
+  margin: 0 auto;
+  padding: calc(var(--space-2) + env(safe-area-inset-top)) env(safe-area-inset-right)
+    calc(96px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+}
+
+.appbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 8px 20px;
+}
+
+.title {
+  flex: 1;
+  font-size: var(--text-2xl);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+/* An empty household */
+
+.empty {
+  padding: 48px 32px 0;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.empty svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.emptyTitle {
+  margin: 16px 0 8px;
+  color: var(--ink);
+  font-size: 1.1875rem;
+}
+
+.empty p {
+  margin: 0 0 12px;
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.empty q {
+  color: var(--ink);
+  font-style: italic;
+}

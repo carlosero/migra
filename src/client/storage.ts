@@ -1,7 +1,7 @@
 // What this device keeps between visits, in localStorage: the last account
-// that entered, so the app opens without a network, and under each account
-// its copy of the household (tasks/outbox.ts). Nothing here is a secret: the
-// session itself is an httpOnly cookie the page cannot read.
+// that entered, so the app opens without a network, under each account its
+// copy of the household (tasks/outbox.ts), and how the list is seen. Nothing
+// here is a secret: the session itself is an httpOnly cookie the page cannot read.
 
 import type { SessionUserInfo } from '../shared/api'
 import { z } from '../shared/zod'
@@ -46,6 +46,11 @@ export function writeJson(storage: KeyValueStorage | null, key: string, value: u
   }
 }
 
+/** Something of one account (`migra:v1:<account>:<name>`), not of the device. */
+function ofAnAccount(key: string): boolean {
+  return key.startsWith(PREFIX) && key.indexOf(':', PREFIX.length) !== -1
+}
+
 function keys(storage: KeyValueStorage): string[] {
   const all: string[] = []
   for (let index = 0; index < storage.length; index++) {
@@ -71,7 +76,7 @@ export function rememberedAccount(
 
 /**
  * The account that entered: kept, to open with it without a network. What
- * another account left on this device goes.
+ * another account left on this device goes; what is of the device (the view) stays.
  */
 export function rememberAccount(
   user: SessionUserInfo,
@@ -80,9 +85,7 @@ export function rememberAccount(
   if (!storage) return
   const own = accountKey(user.id, '')
   for (const key of keys(storage)) {
-    if (key.startsWith(PREFIX) && key !== ACCOUNT_KEY && !key.startsWith(own)) {
-      storage.removeItem(key)
-    }
+    if (ofAnAccount(key) && !key.startsWith(own)) storage.removeItem(key)
   }
   writeJson(storage, ACCOUNT_KEY, {
     id: user.id,
@@ -125,4 +128,18 @@ export function forgetAccount(
     if (key.startsWith(own)) storage.removeItem(key)
   }
   if (rememberedAccount(storage)?.id === account) storage.removeItem(ACCOUNT_KEY)
+}
+
+/** How the list is seen: by topic or by date. */
+export type ListView = 'topic' | 'date'
+
+const VIEW_KEY = `${PREFIX}view`
+
+/** The view chosen on this device; by topic if none was. */
+export function savedView(storage: KeyValueStorage | null = deviceStorage()): ListView {
+  return readJson(storage, VIEW_KEY) === 'date' ? 'date' : 'topic'
+}
+
+export function saveView(view: ListView, storage: KeyValueStorage | null = deviceStorage()): void {
+  writeJson(storage, VIEW_KEY, view)
 }

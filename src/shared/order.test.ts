@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareTasks, sortTasks } from './order'
+import { compareByDate, compareTasks, sortTasks } from './order'
 import type { Task } from './task'
 
 const T0 = '2026-12-01T10:00:00.000Z'
@@ -79,5 +79,22 @@ describe('compareTasks', () => {
     const reversed = [...tasks].reverse()
     expect(order(reversed)).toEqual(order(tasks))
     expect(compareTasks(tasks[0] as Task, tasks[0] as Task)).toBe(0)
+  })
+})
+
+describe('compareByDate', () => {
+  const byDate = (tasks: Task[]) => [...tasks].sort(compareByDate).map((t) => t.id)
+
+  it('goes by date, the nearest first; on the same day, important first, then by number', () => {
+    expect(
+      byDate([
+        task('sin-fecha', { number: 1, important: true }),
+        task('dia-20-n5', { number: 5, dueDate: '2026-12-20' }),
+        task('dia-20-importante', { number: 9, dueDate: '2026-12-20', important: true }),
+        task('dia-9', { number: 7, dueDate: '2026-12-09' }),
+        task('dia-20-n2', { number: 2, dueDate: '2026-12-20' }),
+        task('sin-numero', { dueDate: '2026-12-20' }),
+      ]),
+    ).toEqual(['dia-9', 'dia-20-importante', 'dia-20-n2', 'dia-20-n5', 'sin-numero', 'sin-fecha'])
   })
 })

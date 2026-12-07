@@ -36,3 +36,17 @@ export function compareTasks(a: Task, b: Task): number {
 export function sortTasks(tasks: readonly Task[]): Task[] {
   return [...tasks].sort(compareTasks)
 }
+
+/**
+ * «Por fecha», within a group (all pending): the nearest date first, those
+ * without one last; on the same day, important first; then by number.
+ */
+export function compareByDate(a: Task, b: Task): number {
+  if (a.dueDate !== b.dueDate) {
+    if (a.dueDate === null) return 1
+    if (b.dueDate === null) return -1
+    return a.dueDate < b.dueDate ? -1 : 1
+  }
+  if (a.important !== b.important) return a.important ? -1 : 1
+  return byNumber(a, b)
+}

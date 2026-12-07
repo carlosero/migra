@@ -7,6 +7,8 @@ import {
   readJson,
   rememberAccount,
   rememberedAccount,
+  savedView,
+  saveView,
   writeJson,
 } from './storage'
 import { memoryStorage } from './test/storage'
@@ -51,6 +53,22 @@ describe('what the device keeps', () => {
       'migra:v1:account': LUIS,
       'migra:v1:cuenta-de-luis:household': { revision: 1 },
     })
+  })
+
+  it('keeps the view chosen on the device, whoever enters or leaves', () => {
+    const storage = memoryStorage()
+    expect(savedView(storage)).toBe('topic')
+    saveView('date', storage)
+    rememberAccount(ANA, storage)
+    rememberAccount(LUIS, storage)
+    forgetAccount(LUIS.id, storage)
+    expect(savedView(storage)).toBe('date')
+    saveView('topic', storage)
+    expect(savedView(storage)).toBe('topic')
+
+    storage.setItem('migra:v1:view', JSON.stringify('lista'))
+    expect(savedView(storage)).toBe('topic')
+    expect(savedView(null)).toBe('topic')
   })
 
   it('leaving with another account kept does not forget that one', () => {

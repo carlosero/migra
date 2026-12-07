@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { APP_VERSION } from '../shared/version'
 import { createApp } from './app'
+import { hashPassword } from './auth'
 import { loadConfig, missingDatabaseMessage } from './config'
+import { ensureDevAccounts } from './devAccounts'
 import { Accounts } from './domain/accounts'
 import { Tasks } from './domain/tasks'
 import { describeError } from './errors'
@@ -37,6 +39,21 @@ try {
   process.exit(1)
 }
 
+const accounts = new Accounts(sql)
+
+// Development only: the two accounts of .env.example, so there is always a way in.
+if (config.devAccounts.length > 0) {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const created = await ensureDevAccounts(accounts, config.devAccounts, hashPassword, timezone)
+  for (const dev of config.devAccounts) {
+    const made = created.includes(dev.email.toLowerCase())
+    console.log(`Cuenta de desarrollo: ${dev.email} (${dev.name})${made ? ' · creada ahora' : ''}`)
+  }
+}
+
+if (!config.signupOpen) {
+  console.log('El registro de hogares nuevos está cerrado (MIGRA_SIGNUP): solo con invitación.')
+}
 if (config.production && !config.appUrlSet) {
   console.warn(
     `Falta APP_URL (la dirección pública de la app): el MCP solo atiende en ${config.appUrl} y Claude no puede conectarse.`,
@@ -44,7 +61,6 @@ if (config.production && !config.appUrlSet) {
 }
 
 // What is no longer useful goes now and once a day.
-const accounts = new Accounts(sql)
 const tasks = new Tasks(sql)
 const cleanupTasks: CleanupTask[] = [
   { name: 'las sesiones caducadas', run: () => accounts.deleteExpiredSessions() },

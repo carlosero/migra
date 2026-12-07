@@ -1,0 +1,86 @@
+import { randomBytes } from 'node:crypto'
+import { DEFAULT_HOUSEHOLD_NAME, type HouseholdSnapshot, type Member } from '../../shared/household'
+import type { Sql } from '../sql'
+
+/** A fresh invitation code: 12 random bytes in base64url (16 characters, 96 bits). */
+export function newInviteCode(): string {
+  return randomBytes(12).toString('base64url')
+}
+
+/**
+ * Creates the household «Nuestra mudanza» inside the caller's transaction and
+ * returns its id.
+ */
+export async function insertHousehold(tx: Sql, timezone: string, at: string): Promise<string> {
+  const [row] = await tx.query<{ id: string }>(
+    `INSERT INTO households (name, timezone, invite_code, created_at)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [DEFAULT_HOUSEHOLD_NAME, timezone, newInviteCode(), at],
+  )
+  if (!row) throw new Error('INSERT returned no household')
+  return row.id
+}
+
+/** Raises the revision of a household the caller has locked; returns the new one. */
+export async function bumpRevision(tx: Sql, householdId: string): Promise<number> {
+  const [row] = await tx.query<{ revision: string }>(
+    'UPDATE households SET revision = revision + 1 WHERE id = $1 RETURNING revision',
+    [householdId],
+  )
+  if (!row) throw new Error('No household to bump')
+  return Number(row.revision)
+}
+
+interface HouseholdRow {
+  id: string
+  name: string
+  move_date: string | null
+  context: string
+  timezone: string
+  revision: string
+}
+
+/** What each household has, always read for the household of whoever calls. */
+export class Households {
+  constructor(private readonly sql: Sql) {}
+
+  /** The revision alone, for a cheap «has anything changed?». Null if it does not exist. */
+  async revision(householdId: string): Promise<number | null> {
+    const [row] = await this.sql.query<{ revision: string }>(
+      'SELECT revision FROM households WHERE id = $1',
+      [householdId],
+    )
+    return row ? Number(row.revision) : null
+  }
+
+  /**
+   * The household, its members and its tasks, read at one moment: the row of
+   * the household is shared-locked, so no change is seen half done.
+   */
+  async snapshot(householdId: string): Promise<HouseholdSnapshot | null> {
+    return this.sql.transaction(async (tx) => {
+      const [row] = await tx.query<HouseholdRow>(
+        `SELECT id, name, move_date::text AS move_date, context, timezone, revision
+           FROM households WHERE id = $1 FOR SHARE`,
+        [householdId],
+      )
+      if (!row) return null
+      const members = await tx.query<Member>(
+        'SELECT id, name FROM users WHERE household_id = $1 ORDER BY joined_at, id',
+        [householdId],
+      )
+      return {
+        revision: Number(row.revision),
+        household: {
+          id: row.id,
+          name: row.name,
+          moveDate: row.move_date,
+          context: row.context,
+          timezone: row.timezone,
+        },
+        members,
+        tasks: [],
+      }
+    })
+  }
+}

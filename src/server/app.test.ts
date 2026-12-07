@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PORT, loadConfig, missingDatabaseMessage } from './config'
-import { makeTestApp } from './test-helpers'
+import { jsonInit, makeTestApp } from './test-helpers'
 
 describe('GET /api/health', () => {
   it('answers ok with the version and no caching', async () => {
@@ -27,12 +27,31 @@ describe('GET /api/health', () => {
 })
 
 describe('unknown API routes', () => {
-  it('answer a JSON 404 that is never cached', async () => {
-    const { app } = await makeTestApp()
-    const res = await app.request('/api/nothing-here', { method: 'POST' })
+  it('answer a JSON 401 without a session and a JSON 404 with one', async () => {
+    const { app, register } = await makeTestApp()
+    const anonymous = await app.request('/api/nothing-here')
+    expect(anonymous.status).toBe(401)
+    expect(await anonymous.json()).toEqual({
+      error: 'Necesitas entrar de nuevo.',
+      code: 'unauthorized',
+    })
+
+    const cookie = await register()
+    const res = await app.request('/api/nothing-here', jsonInit('POST', {}, { cookie }))
     expect(res.status).toBe(404)
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(await res.json()).toEqual({ error: 'No encontrado.', code: 'not_found' })
+  })
+
+  it('refuse bodies over 256 KB', async () => {
+    const { app, register } = await makeTestApp()
+    const cookie = await register()
+    const res = await app.request(
+      '/api/nothing-here',
+      jsonInit('POST', { text: 'x'.repeat(300 * 1024) }, { cookie }),
+    )
+    expect(res.status).toBe(413)
+    expect(await res.json()).toMatchObject({ code: 'too_large' })
   })
 })
 
@@ -42,6 +61,8 @@ describe('loadConfig', () => {
       production: false,
       port: DEFAULT_PORT,
       databaseUrl: null,
+      signupOpen: true,
+      devAccounts: [],
       clientDir: null,
       appUrl: `http://localhost:${DEFAULT_PORT}`,
       appUrlSet: false,
@@ -60,6 +81,8 @@ describe('loadConfig', () => {
       production: true,
       port: 3000,
       databaseUrl: 'postgres://u:p@db:5432/migra',
+      signupOpen: true,
+      devAccounts: [],
       clientDir: '/app/client',
       appUrl: 'https://migra.example.com',
       appUrlSet: true,
@@ -72,6 +95,25 @@ describe('loadConfig', () => {
     expect(loadConfig({ APP_URL: 'ftp://migra.example.com' }, null).appUrlSet).toBe(false)
     expect(loadConfig({ APP_URL: 'no es una dirección' }, null).appUrlSet).toBe(false)
     expect(loadConfig({ DATABASE_URL: '   ' }, null).databaseUrl).toBeNull()
+  })
+
+  it('closes sign-up only with MIGRA_SIGNUP=closed', () => {
+    expect(loadConfig({ MIGRA_SIGNUP: ' Closed ' }, null).signupOpen).toBe(false)
+    expect(loadConfig({ MIGRA_SIGNUP: 'open' }, null).signupOpen).toBe(true)
+  })
+
+  it('reads the two development accounts, never in production', () => {
+    const env = {
+      MIGRA_DEV_EMAIL: 'demo@migra.test',
+      MIGRA_DEV_PASSWORD: 'migra-desarrollo',
+      MIGRA_DEV_PARTNER_EMAIL: 'pareja@migra.test',
+      MIGRA_DEV_PARTNER_PASSWORD: 'migra-desarrollo',
+    }
+    expect(loadConfig(env, null).devAccounts).toEqual([
+      { name: 'Ana', email: 'demo@migra.test', password: 'migra-desarrollo' },
+      { name: 'Luis', email: 'pareja@migra.test', password: 'migra-desarrollo' },
+    ])
+    expect(loadConfig({ ...env, NODE_ENV: 'production' }, null).devAccounts).toEqual([])
   })
 
   it('says what to do without DATABASE_URL, in production and in development', () => {

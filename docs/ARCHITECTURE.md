@@ -213,7 +213,7 @@ Todo bajo `/api`, en JSON y con `Cache-Control: no-store`. Un cuerpo que no pasa
 | POST | `/api/auth/register` | no | `{ name, email, password, timezone?, invite? }` → 201 con sesión y cookie. Sin `invite`, crea el hogar «Nuestra mudanza» con esa zona horaria (o UTC si no es válida); con `invite`, entra en ese hogar. 400 con `details`, 409 `email_taken`, 403 `signup_closed` (sin invitación), 404 `invalid_invite`, 409 `household_full`, 429 |
 | POST | `/api/auth/login` | no | `{ email, password }` → sesión y cookie; 401 `wrong_credentials` (igual para un correo sin cuenta), 429 |
 | POST | `/api/auth/logout` | no | borra la sesión de la base y la cookie → 204 |
-| GET | `/api/household` | sí | `HouseholdSnapshot` con `ETag: "<revision>"`; con `If-None-Match` igual → 304 |
+| GET | `/api/household` | sí | `HouseholdSnapshot` con `ETag: "<hogar>.<revision>"`; con `If-None-Match` igual → 304. El `ETag` lleva el hogar para que quien cambia de hogar nunca reciba un 304 de la copia del anterior |
 | PATCH | `/api/household` | sí | `{ name?, timezone?, moveDate? (null la quita), context? }` → `{ revision, household }` |
 | PATCH | `/api/me` | sí | `{ name }` → `{ revision, user }` |
 | GET | `/api/household/invite` | sí | `{ code }`: el enlace es `/unirse/<code>` |

@@ -1,8 +1,22 @@
+/** An account created at startup in development, so there is always a way in. */
+export interface DevAccount {
+  name: string
+  email: string
+  password: string
+}
+
 export interface ServerConfig {
   production: boolean
   port: number
   /** Postgres connection string (DATABASE_URL), or null when it is missing. */
   databaseUrl: string | null
+  /** New households can be created unless MIGRA_SIGNUP is «closed» (invitations always work). */
+  signupOpen: boolean
+  /**
+   * Outside production, the two accounts of .env.example, in the same
+   * household: «Ana» (MIGRA_DEV_EMAIL/PASSWORD) and «Luis» (MIGRA_DEV_PARTNER_…).
+   */
+  devAccounts: DevAccount[]
   /** Built client (`dist/client`) to serve, or null to serve only the API. */
   clientDir: string | null
   /**
@@ -32,10 +46,18 @@ export function loadConfig(env: NodeJS.ProcessEnv, clientDir: string | null): Se
   const port = Number.parseInt(env.PORT ?? '', 10)
   const httpPort = Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT
   const appUrl = publicOrigin(env.APP_URL)
+  const production = env.NODE_ENV === 'production'
+  const devAccount = (name: string, email?: string, password?: string): DevAccount[] =>
+    !production && email?.trim() && password ? [{ name, email: email.trim(), password }] : []
   return {
-    production: env.NODE_ENV === 'production',
+    production,
     port: httpPort,
     databaseUrl: env.DATABASE_URL?.trim() || null,
+    signupOpen: env.MIGRA_SIGNUP?.trim().toLowerCase() !== 'closed',
+    devAccounts: [
+      ...devAccount('Ana', env.MIGRA_DEV_EMAIL, env.MIGRA_DEV_PASSWORD),
+      ...devAccount('Luis', env.MIGRA_DEV_PARTNER_EMAIL, env.MIGRA_DEV_PARTNER_PASSWORD),
+    ],
     clientDir,
     appUrl: appUrl ?? `http://localhost:${httpPort}`,
     appUrlSet: appUrl !== null,

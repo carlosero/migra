@@ -21,7 +21,8 @@ describe('the built client', () => {
       const res = await app.request(path)
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toContain('text/html')
-      expect(res.headers.get('cache-control')).toBe('no-cache')
+      // no-transform: nothing on the way (Cloudflare's analytics beacon) is added to the page.
+      expect(res.headers.get('cache-control')).toBe('no-cache, no-transform')
       expect(await res.text()).toContain('<title>Migra</title>')
     },
   )

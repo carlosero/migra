@@ -34,7 +34,7 @@ En `dependencies` solo va lo que el servidor necesita en producción (Hono, `@ho
 src/
   shared/          modelo y esquemas Zod (task.ts, household.ts, account.ts, api.ts, tokens.ts, oauth.ts),
                    text.ts (collapse, titleKey, labelKey…), dates.ts (hoy en una zona, «Atrasado», grupos, cuenta atrás),
-                   entry.ts (parseEntry), labels.ts, match.ts (findTask, findTopic: lo que nombra el MCP), order.ts
+                   entry.ts (splitEntries, parseEntry), labels.ts, match.ts (findTask, findTopic: lo que nombra el MCP), order.ts
     topics/        TOPICS, dictionary.ts, classify.ts
   server/          index.ts (arranque), app.ts (Hono), config.ts, sql.ts, migrations.ts, security.ts, https.ts, static.ts, limits.ts
     domain/        accounts.ts, households.ts, tasks.ts, tokens.ts, oauth.ts: la única capa que toca la base
@@ -46,6 +46,7 @@ src/
     routes/        Login, Register, Join, Board (la lista), Settings, Connect
     tasks/         ops.ts (los cambios como datos, puros), store.ts (la copia, la cola y su envío), outbox.ts (la copia y la cola guardadas, por cuenta),
                    sync.ts (conexión, vuelta a la app y refresco), views.ts (por tema, por fecha, buscar y filtrar: puro), shortcuts.ts,
+                   describe.ts (cómo se nombra un pendiente), ids.ts, links.ts (los enlaces de las notas),
                    AddForm, TaskRow, TaskSheet, LabelInput, ShortcutsHelp
     settings/      Account, Household (invitación), Move, ConnectClaude, ConnectedApps, PersonalTokens, copy.ts, when.ts
     pwa/           state.ts, register.ts (service worker y versión nueva), install.ts, badge.ts

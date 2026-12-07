@@ -7,7 +7,9 @@ import type { SessionInfo, SessionUserInfo } from '../shared/api'
 import { App } from './App'
 import { safeReturnPath, useSession } from './session'
 import { accountKey, rememberAccount, rememberedAccount, writeJson } from './storage'
+import { useTasks } from './tasks/store'
 import { jsonResponse, mockApi } from './test/fetch'
+import { fakeHouseholdServer } from './test/householdServer'
 import { dismissToast } from './ui/toast'
 
 const ANA: SessionUserInfo = {
@@ -32,8 +34,12 @@ function renderAt(path: string) {
   return location
 }
 
+/** The household of the account that enters: empty. */
+const household = () => fakeHouseholdServer().routes
+
 beforeEach(() => {
   useSession.setState({ status: 'loading', user: null, signupOpen: true })
+  useTasks.getState().reset()
   dismissToast()
 })
 
@@ -53,6 +59,7 @@ describe('session guard', () => {
 
   it('logs in with email and password and goes back to the page', async () => {
     const { calls } = mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/login': () => jsonResponse(loggedIn),
     })
@@ -70,6 +77,7 @@ describe('session guard', () => {
 
   it('goes back only to own pages after logging in', async () => {
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/login': () => jsonResponse(loggedIn),
     })
@@ -82,6 +90,7 @@ describe('session guard', () => {
 
   it('shows the same kind message for a wrong email or password', async () => {
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/login': () =>
         jsonResponse(
@@ -99,6 +108,7 @@ describe('session guard', () => {
 
   it('asks to wait after too many attempts', async () => {
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/login': () =>
         jsonResponse(
@@ -113,7 +123,7 @@ describe('session guard', () => {
   })
 
   it('shows the empty list with what to do first', async () => {
-    mockApi({ 'GET /api/auth/session': () => jsonResponse(loggedIn) })
+    mockApi({ ...household(), 'GET /api/auth/session': () => jsonResponse(loggedIn) })
     renderAt('/')
     await findBoard()
     expect(
@@ -124,6 +134,7 @@ describe('session guard', () => {
 
   it('logs out with «Salir» in the menu, and forgets the account on this device', async () => {
     const { calls } = mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(loggedIn),
       'POST /api/auth/logout': () => new Response(null, { status: 204 }),
     })
@@ -139,6 +150,7 @@ describe('session guard', () => {
 
   it('opens «Ajustes» from the menu, which shows the account and also logs out', async () => {
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(loggedIn),
       'POST /api/auth/logout': () => new Response(null, { status: 204 }),
     })
@@ -162,7 +174,7 @@ describe('session guard', () => {
   })
 
   it('says when a page does not exist', async () => {
-    mockApi({ 'GET /api/auth/session': () => jsonResponse(loggedIn) })
+    mockApi({ ...household(), 'GET /api/auth/session': () => jsonResponse(loggedIn) })
     renderAt('/nada')
     expect(
       await screen.findByRole('heading', { name: 'Esta página no existe' }),
@@ -173,6 +185,7 @@ describe('session guard', () => {
   it('says when the server cannot be reached, and retries', async () => {
     let online = false
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => {
         if (!online) throw new TypeError('Failed to fetch')
         return jsonResponse(anonymous)
@@ -249,6 +262,8 @@ describe('«Crear cuenta»', () => {
 
   it('creates the account with its household and goes straight in', async () => {
     const { calls } = mockApi({
+      ...household(),
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/register': () => jsonResponse(loggedIn, 201),
     })
@@ -273,6 +288,7 @@ describe('«Crear cuenta»', () => {
 
   it('says so next to the email when it already has an account', async () => {
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/register': () =>
         jsonResponse(
@@ -298,6 +314,7 @@ describe('«Crear cuenta»', () => {
 
   it('is closed when the server says so, and «Entrar» does not offer it', async () => {
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse({ ...anonymous, signupOpen: false }),
     })
     renderAt('/registro')
@@ -333,6 +350,7 @@ describe('expired session', () => {
     rememberAccount(ANA)
     writeJson(localStorage, accountKey(ANA.id, 'household'), { revision: 3 })
     const { calls } = mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/login': () => jsonResponse(loggedIn),
     })
@@ -358,6 +376,7 @@ describe('expired session', () => {
   it('can switch to another account instead', async () => {
     rememberAccount(ANA)
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(anonymous),
       'POST /api/auth/logout': () => new Response(null, { status: 204 }),
     })
@@ -370,6 +389,7 @@ describe('expired session', () => {
 
   it('appears when a request finds the session ended', async () => {
     mockApi({
+      ...household(),
       'GET /api/auth/session': () => jsonResponse(loggedIn),
       'PATCH /api/me': () =>
         jsonResponse({ error: 'Necesitas entrar de nuevo.', code: 'unauthorized' }, 401),

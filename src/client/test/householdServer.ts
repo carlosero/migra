@@ -1,0 +1,151 @@
+import { type HouseholdSnapshot, householdTag } from '../../shared/household'
+import type { NewTaskInput, Task, TaskPatchInput } from '../../shared/task'
+import { titleKey } from '../../shared/text'
+import { DEFAULT_TOPIC } from '../../shared/topics'
+import { applyOp, titleTaken } from '../tasks/ops'
+import { type Handler, jsonResponse } from './fetch'
+
+const body = (init: RequestInit | undefined): unknown => JSON.parse(String(init?.body ?? '{}'))
+const segments = (url: string) => new URL(url, 'http://localhost').pathname.split('/')
+const notFound = () => jsonResponse({ error: 'Ese pendiente ya no está.', code: 'not_found' }, 404)
+const titleTakenResponse = () =>
+  jsonResponse({ error: 'Ya hay un pendiente igual.', code: 'title_taken' }, 409)
+
+export const HOUSEHOLD_ID = 'hogar-1'
+
+/** A task as the server has it: number 1 gets the id …000001. Written down by Ana on 3 Dec. */
+export function makeTask(number: number, title: string, fields: Partial<Task> = {}): Task {
+  const at = '2026-12-03T10:00:00.000Z'
+  return {
+    id: `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`,
+    number,
+    title,
+    topic: 'other',
+    notes: '',
+    dueDate: null,
+    important: false,
+    labels: [],
+    doneAt: null,
+    doneBy: null,
+    createdBy: 'Ana',
+    createdAt: at,
+    updatedAt: at,
+    ...fields,
+  }
+}
+
+/**
+ * A household server in memory with the same rules as the real one, as
+ * routes for mockApi. `me` is the name of whoever calls.
+ */
+export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
+  const state = {
+    revision: 1,
+    tasks,
+    deleted: [] as Task[],
+    nextNumber: Math.max(0, ...tasks.map((task) => task.number ?? 0)) + 1,
+    household: {
+      id: HOUSEHOLD_ID,
+      name: 'Nuestra mudanza',
+      moveDate: null,
+      context: '',
+      timezone: 'UTC',
+    },
+    members: [{ id: 'cuenta-de-ana', name: 'Ana' }],
+  }
+  let ids = 0
+
+  const snapshot = (): HouseholdSnapshot => ({
+    revision: state.revision,
+    household: state.household,
+    members: state.members,
+    tasks: state.tasks,
+  })
+  const find = (id: string) => state.tasks.find((task) => task.id === id)
+
+  const routes: Record<string, Handler> = {
+    'GET /api/household': (init) => {
+      const tag = householdTag(HOUSEHOLD_ID, state.revision)
+      if (new Headers(init?.headers).get('if-none-match') === tag) {
+        return new Response(null, { status: 304, headers: { etag: tag } })
+      }
+      return jsonResponse(snapshot(), 200, { etag: tag })
+    },
+    'POST /api/tasks': (init) => {
+      const { tasks: entries } = body(init) as { tasks: NewTaskInput[] }
+      const at = new Date().toISOString()
+      let added = false
+      const results = entries.map((entry) => {
+        const known =
+          (entry.id ? find(entry.id) : undefined) ??
+          state.tasks.find(
+            (task) => task.doneAt === null && titleKey(task.title) === titleKey(entry.title),
+          )
+        if (known) return { task: known, outcome: 'unchanged' }
+        const task: Task = {
+          id: entry.id ?? `server-${++ids}`,
+          number: state.nextNumber++,
+          title: entry.title,
+          topic: entry.topic ?? DEFAULT_TOPIC,
+          notes: entry.notes ?? '',
+          dueDate: entry.dueDate ?? null,
+          important: entry.important ?? false,
+          labels: entry.labels ?? [],
+          doneAt: null,
+          doneBy: null,
+          createdBy: me,
+          createdAt: at,
+          updatedAt: at,
+        }
+        state.tasks = [...state.tasks, task]
+        added = true
+        return { task, outcome: 'added' }
+      })
+      if (added) state.revision++
+      return jsonResponse({ revision: state.revision, results })
+    },
+    'PATCH /api/tasks/:id': (init, url) => {
+      const id = segments(url)[3] ?? ''
+      const current = find(id)
+      if (!current) return notFound()
+      const patch = body(init) as TaskPatchInput
+      const pending = patch.done === undefined ? current.doneAt === null : !patch.done
+      if (pending && titleTaken(state.tasks, patch.title ?? current.title, id)) {
+        return titleTakenResponse()
+      }
+      const before = JSON.stringify(current)
+      const at = new Date().toISOString()
+      state.tasks = applyOp(state.tasks, { kind: 'patch', at, by: me, id, patch })
+      const after = find(id) as Task
+      const same = { ...after, updatedAt: current.updatedAt }
+      if (JSON.stringify(same) === before) {
+        state.tasks = state.tasks.map((task) => (task.id === id ? current : task))
+        return jsonResponse({ revision: state.revision, task: current })
+      }
+      state.revision++
+      return jsonResponse({ revision: state.revision, task: after })
+    },
+    'DELETE /api/tasks/:id': (_init, url) => {
+      const task = find(segments(url)[3] ?? '')
+      if (task) {
+        state.tasks = state.tasks.filter((other) => other !== task)
+        state.deleted = [...state.deleted, task]
+        state.revision++
+      }
+      return jsonResponse({ revision: state.revision })
+    },
+    'POST /api/tasks/:id/restore': (_init, url) => {
+      const id = segments(url)[3] ?? ''
+      const present = find(id)
+      if (present) return jsonResponse({ revision: state.revision, task: present })
+      const task = state.deleted.find((other) => other.id === id)
+      if (!task) return notFound()
+      if (task.doneAt === null && titleTaken(state.tasks, task.title)) return titleTakenResponse()
+      state.deleted = state.deleted.filter((other) => other !== task)
+      state.tasks = [...state.tasks, task]
+      state.revision++
+      return jsonResponse({ revision: state.revision, task })
+    },
+  }
+  return { state, routes }
+}

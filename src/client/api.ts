@@ -7,6 +7,13 @@ import type {
   UpdateMeResponse,
 } from '../shared/api'
 import type { HouseholdSnapshot } from '../shared/household'
+import type {
+  AddTasksResponse,
+  NewTaskInput,
+  RevisionResponse,
+  TaskPatchInput,
+  TaskResponse,
+} from '../shared/task'
 
 /** An API failure with a message that can be shown to the user as is. */
 export class ApiError extends Error {
@@ -128,4 +135,13 @@ export const householdApi = {
   },
   /** A new name for the account: how the household sees you. */
   updateMe: (name: string) => request<UpdateMeResponse>('PATCH', '/me', { name }),
+}
+
+const taskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`
+
+export const tasksApi = {
+  add: (tasks: NewTaskInput[]) => request<AddTasksResponse>('POST', '/tasks', { tasks }),
+  patch: (id: string, patch: TaskPatchInput) => request<TaskResponse>('PATCH', taskPath(id), patch),
+  remove: (id: string) => request<RevisionResponse>('DELETE', taskPath(id)),
+  restore: (id: string) => request<TaskResponse>('POST', `${taskPath(id)}/restore`),
 }

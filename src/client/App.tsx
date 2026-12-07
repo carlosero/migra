@@ -7,6 +7,7 @@ import { LoginForm } from './routes/LoginForm'
 import { Register } from './routes/Register'
 import { Settings } from './routes/Settings'
 import { safeReturnPath, useSession } from './session'
+import { useTasks } from './tasks/store'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { FullPageMessage } from './ui/FullPageMessage'
@@ -29,11 +30,19 @@ export function App() {
     return () => setUnauthorizedHandler(null)
   }, [])
 
-  // Nothing of the account stays on screen once it leaves.
   useEffect(
     () =>
       useSession.subscribe((state, previous) => {
-        if (state.status !== previous.status && state.status === 'anonymous') dismissToast()
+        if (state.status === previous.status) return
+        // Nothing of the account stays on screen once it leaves.
+        if (state.status === 'anonymous') {
+          dismissToast()
+          useTasks.getState().reset()
+        }
+        // Back in after the session ended: what was waiting goes now.
+        if (state.status === 'authenticated' && previous.status === 'expired') {
+          useTasks.getState().resume()
+        }
       }),
     [],
   )

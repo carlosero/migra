@@ -1,0 +1,117 @@
+/*
+ * Interface tokens (colors, type, spacing and motion) in light and dark,
+ * taken from docs/boceto.html. Every text color keeps AA contrast (4.5:1) on
+ * every surface, and the topic colors 3:1 as marks.
+ */
+:root {
+  color-scheme: light dark;
+
+  --bg: #f5f5f2;
+  --surface: #ffffff;
+  --surface-2: #eeeee9;
+  --ink: #1b1f24;
+  --ink-2: #575e68;
+  --ink-3: #646a73;
+  --line: #e1e1db;
+  --accent: #2a5689;
+  --accent-ink: #ffffff;
+  --accent-soft: #dfe7f1;
+  --danger: #b2402e;
+  --danger-ink: #ffffff;
+  --star: #a86f00;
+  --toast: #1e2228;
+  --toast-ink: #f2f3f1;
+  --scrim: rgba(12, 14, 18, 0.38);
+  --shadow-pop: 0 18px 40px -16px rgba(0, 0, 0, 0.35);
+
+  /* Topics, in the order of the list */
+  --legal: #5a4fc4;
+  --money: #2e7d46;
+  --health: #c23a3a;
+  --pets: #b3601c;
+  --selling: #8f6f00;
+  --shipping: #0f7a80;
+  --travel: #1b74b8;
+  --home: #7f48b5;
+  --shopping: #b1367c;
+  --other: #6b7280;
+
+  --font-sans:
+    "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem; /* 12px: topic headings */
+  --text-sm: 0.8125rem; /* 13px: hints and chips */
+  --text-md: 0.9375rem; /* 15px: secondary text */
+  --text-base: 1rem; /* 16px: body; never less in a field (iOS zooms) */
+  --text-lg: 1.0625rem; /* 17px: rows and the add field */
+  --text-xl: 1.375rem; /* 22px */
+  --text-2xl: 1.75rem; /* 28px: screen titles */
+  --leading: 1.45;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-sheet: 22px;
+  --radius-full: 999px;
+
+  /* Rows of at least 54px and controls of at least 44px */
+  --row-height: 54px;
+  --tap: 44px;
+  --content-width: 680px;
+
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121417;
+    --surface: #1b1e22;
+    --surface-2: #25292e;
+    --ink: #eceef0;
+    --ink-2: #a7adb5;
+    --ink-3: #9197a0;
+    --line: #2c3036;
+    --accent: #8db6e8;
+    --accent-ink: #0c1522;
+    --accent-soft: #1c2a3b;
+    --danger: #e8846f;
+    --danger-ink: #1b1e22;
+    --star: #e7b44c;
+    --toast: #eceef0;
+    --toast-ink: #121417;
+    --scrim: rgba(0, 0, 0, 0.55);
+    --shadow-pop: 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+
+    --legal: #a09cf3;
+    --money: #6cc38a;
+    --health: #f08c8c;
+    --pets: #eda06a;
+    --selling: #dcc05a;
+    --shipping: #4fc4bc;
+    --travel: #66b9f0;
+    --home: #c49af0;
+    --shopping: #ee8cc4;
+    --other: #a3aab5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}

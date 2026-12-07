@@ -80,7 +80,7 @@
   color: var(--accent-ink);
 }
 
-/* Groups and rows */
+/* Topics and rows: each topic paints its rows with its colour (--c). */
 
 .section h2 {
   display: flex;
@@ -94,10 +94,27 @@
   text-transform: uppercase;
 }
 
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
 .count {
   color: var(--ink-3);
   font-weight: 500;
   letter-spacing: 0.04em;
+}
+
+/* «2/5»: done of all in the topic. */
+.frac {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .card {
@@ -179,6 +196,10 @@
   text-decoration: line-through;
 }
 
+.star {
+  color: var(--star);
+}
+
 .meta {
   display: flex;
   flex-wrap: wrap;
@@ -187,6 +208,27 @@
   margin-top: 6px;
   color: var(--ink-2);
   font-size: 13.5px;
+}
+
+/* «Hoy» stands out; what is late says so in words and in the warning colour. */
+.due.today {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.due.over {
+  color: var(--danger);
+  font-weight: 650;
+}
+
+/* Labels: neutral chips, the colour is for the topics. */
+.chip {
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .number {
@@ -214,15 +256,6 @@
     animation: none;
     background: var(--accent-soft);
   }
-}
-
-/* «No queda nada pendiente.» */
-
-.nothing {
-  margin: 0;
-  padding: 16px;
-  color: var(--ink-2);
-  font-size: 15px;
 }
 
 /* «▸ Hechos · 2» */
@@ -307,6 +340,169 @@
   margin: 0;
   color: var(--danger);
   font-size: 13px;
+}
+
+/* Ten topics, three by row, the chosen one in its colour. */
+.choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices > legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.topics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.topics button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.topics button[aria-pressed="true"] {
+  border-color: var(--c);
+  background: color-mix(in srgb, var(--c) 16%, var(--surface));
+}
+
+.dateRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dateRow .input {
+  flex: 1;
+  min-height: 46px;
+  padding-block: 0;
+}
+
+.important {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.importantStar {
+  color: var(--ink-3);
+  font-size: 17px;
+}
+
+.important[aria-pressed="true"] {
+  border-color: var(--star);
+  background: color-mix(in srgb, var(--star) 14%, var(--surface));
+  color: var(--ink);
+}
+
+.important[aria-pressed="true"] .importantStar {
+  color: var(--star);
+}
+
+/* The labels of the task, and a field to write another. */
+.labelsEdit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.labelsEdit:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.labelChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 34px;
+  padding: 0 2px 0 10px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.labelChip button {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+/* A bigger target than it looks. */
+.labelChip button::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.labelsEdit input {
+  flex: 1;
+  min-width: 110px;
+  height: 34px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.labelsEdit input::placeholder {
+  color: var(--ink-3);
+}
+
+/* The household's labels, to add with a tap. */
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.suggestions button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px dashed var(--ink-3);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14px;
 }
 
 .links {

@@ -1,10 +1,12 @@
 import { create } from 'zustand'
-import { splitEntries } from '../../shared/entry'
+import { todayIn } from '../../shared/dates'
+import { parseEntry } from '../../shared/entry'
 import { type HouseholdSnapshot, householdTag } from '../../shared/household'
 import { cleanTitle, MAX_TASKS_PER_REQUEST, type Task, type TaskPatch } from '../../shared/task'
 import { titleKey } from '../../shared/text'
+import { classify } from '../../shared/topics/classify'
 import { ApiError, householdApi, tasksApi } from '../api'
-import { useSession } from '../session'
+import { browserTimeZone, useSession } from '../session'
 import { showToast } from '../ui/toast'
 import { newTaskId } from './ids'
 import {
@@ -20,6 +22,7 @@ import {
   type TaskOp,
   titleTaken,
 } from './ops'
+import { householdLabels } from './views'
 
 export type TasksStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -345,7 +348,19 @@ export function createTasksStore(deps: Partial<TasksDeps> = {}) {
       },
 
       add(text) {
-        const entries: NewEntry[] = splitEntries(text).map((title) => ({ id: newId(), title }))
+        // «Hoy» is the household's, so «mañana» is the same day for everyone in it.
+        const timeZone = get().base?.household.timezone ?? browserTimeZone() ?? 'UTC'
+        const today = todayIn(timeZone, now())
+        const entries: NewEntry[] = parseEntry(text, today, householdLabels(get().tasks)).map(
+          (entry) => ({
+            id: newId(),
+            title: entry.title,
+            ...(entry.labels.length > 0 ? { labels: entry.labels } : {}),
+            ...(entry.dueDate ? { dueDate: entry.dueDate } : {}),
+            // Shown at once in the topic the server will most likely choose.
+            guess: classify(entry.title),
+          }),
+        )
         const feedback: AddFeedback[] = []
         for (let start = 0; start < entries.length; start += MAX_TASKS_PER_REQUEST) {
           // Each request starts its own milliseconds, so the order of arrival holds.

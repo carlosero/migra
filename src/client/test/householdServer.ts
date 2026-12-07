@@ -1,8 +1,10 @@
 import { type HouseholdSnapshot, householdTag } from '../../shared/household'
+import { cleanLabels } from '../../shared/labels'
 import type { NewTaskInput, Task, TaskPatchInput } from '../../shared/task'
 import { titleKey } from '../../shared/text'
-import { DEFAULT_TOPIC } from '../../shared/topics'
+import { classify } from '../../shared/topics/classify'
 import { applyOp, titleTaken } from '../tasks/ops'
+import { householdLabels } from '../tasks/views'
 import { type Handler, jsonResponse } from './fetch'
 
 const body = (init: RequestInit | undefined): unknown => JSON.parse(String(init?.body ?? '{}'))
@@ -86,11 +88,11 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
           id: entry.id ?? `server-${++ids}`,
           number: state.nextNumber++,
           title: entry.title,
-          topic: entry.topic ?? DEFAULT_TOPIC,
+          topic: entry.topic ?? classify(entry.title),
           notes: entry.notes ?? '',
           dueDate: entry.dueDate ?? null,
           important: entry.important ?? false,
-          labels: entry.labels ?? [],
+          labels: cleanLabels(entry.labels ?? [], householdLabels(state.tasks)),
           doneAt: null,
           doneBy: null,
           createdBy: me,
@@ -108,7 +110,10 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
       const id = segments(url)[3] ?? ''
       const current = find(id)
       if (!current) return notFound()
-      const patch = body(init) as TaskPatchInput
+      const sent = body(init) as TaskPatchInput
+      const patch = sent.labels
+        ? { ...sent, labels: cleanLabels(sent.labels, householdLabels(state.tasks)) }
+        : sent
       const pending = patch.done === undefined ? current.doneAt === null : !patch.done
       if (pending && titleTaken(state.tasks, patch.title ?? current.title, id)) {
         return titleTakenResponse()

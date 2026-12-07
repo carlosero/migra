@@ -1,14 +1,24 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useLocation } from 'wouter'
+import { todayIn } from '../../shared/dates'
 import type { Task } from '../../shared/task'
+import { type TopicId, topicLabel } from '../../shared/topics'
 import { useSession } from '../session'
 import { AddForm } from '../tasks/AddForm'
 import { taskName } from '../tasks/describe'
-import { viewTasks } from '../tasks/ops'
 import { useTasks } from '../tasks/store'
 import { TaskRow } from '../tasks/TaskRow'
 import { TaskSheet } from '../tasks/TaskSheet'
 import tasksStyles from '../tasks/Tasks.module.css'
+import { byTopic, type TopicSection } from '../tasks/views'
 import { Button } from '../ui/Button'
 import { ChevronIcon, MoreIcon } from '../ui/icons'
 import { Menu } from '../ui/Menu'
@@ -124,8 +134,57 @@ interface AfterChange {
   focus?: string
   /** Or the circle that is now in this place. */
   index?: number
+  /** Or the title of this task (its sheet just closed, and it may have moved). */
+  title?: string
   /** The row to bring into view. */
   reveal?: string
+}
+
+function topicColor(topic: TopicId): CSSProperties {
+  return { '--c': `var(--${topic})` } as CSSProperties
+}
+
+interface TopicProps {
+  section: TopicSection
+  open: boolean
+  onFold: (topic: TopicId) => void
+  row: (task: Task) => ReactNode
+}
+
+/** A topic: its colour, what is left, its progress, and what is done folded at the end. */
+function Topic({ section, open, onFold, row }: TopicProps) {
+  const { topic, label, pending, done } = section
+  const total = pending.length + done.length
+  const heading = `tema-${topic}`
+  return (
+    <section className={tasksStyles.section} style={topicColor(topic)} aria-labelledby={heading}>
+      <h2 id={heading}>
+        <span className={tasksStyles.dot} />
+        {label} <span className={tasksStyles.count}>· {pending.length}</span>
+        <span className={tasksStyles.frac}>
+          <span aria-hidden="true">{`${done.length}/${total}`}</span>
+          <span className="sr-only">{`, ${done.length} de ${total} hechos`}</span>
+        </span>
+      </h2>
+      <div className={tasksStyles.card}>
+        {pending.map(row)}
+        {done.length > 0 ? (
+          <>
+            <button
+              type="button"
+              className={tasksStyles.fold}
+              aria-expanded={open}
+              onClick={() => onFold(topic)}
+            >
+              <ChevronIcon open={open} />
+              {`Hechos · ${done.length}`} <span className="sr-only">({label})</span>
+            </button>
+            {open ? done.map(row) : null}
+          </>
+        ) : null}
+      </div>
+    </section>
+  )
 }
 
 function checks(root: HTMLElement | null): HTMLElement[] {
@@ -143,9 +202,12 @@ export function Board() {
   const tasks = useTasks((s) => s.tasks)
   const hasCopy = useTasks((s) => s.base !== null)
   const timeZone = useTasks((s) => s.base?.household.timezone ?? 'UTC')
-  const view = useMemo(() => viewTasks(tasks), [tasks])
+  const today = todayIn(timeZone)
+  const sections = useMemo(() => byTopic(tasks), [tasks])
+  const doneCount = useMemo(() => tasks.filter((task) => task.doneAt !== null).length, [tasks])
 
-  const [doneOpen, setDoneOpen] = useState(false)
+  // The topics whose «Hechos» are open.
+  const [openDone, setOpenDone] = useState<ReadonlySet<TopicId>>(() => new Set())
   const [sheetId, setSheetId] = useState<string | null>(null)
   const sheetTask = sheetId ? (tasks.find((task) => task.id === sheetId) ?? null) : null
   const { flashing, flash } = useFlash()
@@ -157,21 +219,30 @@ export function Board() {
     if (account) useTasks.getState().open(account)
   }, [account])
 
+  // Its task is gone (deleted by someone else): the sheet closes, and does not
+  // open by itself if the task comes back.
+  useEffect(() => {
+    if (sheetId && !sheetTask) setSheetId(null)
+  }, [sheetId, sheetTask])
+
   // Once the list shows a change: the focus, and what has to be seen.
   useEffect(() => {
     const wanted = after.current
     if (!wanted) return
     after.current = null
     const all = checks(list.current)
-    const row = (id: string) =>
+    // The element of a task marked with `data-<name>`.
+    const find = (name: 'task' | 'title', id: string) =>
       list.current
-        ? [...list.current.querySelectorAll<HTMLElement>('[data-task]')].find(
-            (element) => element.dataset.task === id,
+        ? [...list.current.querySelectorAll<HTMLElement>(`[data-${name}]`)].find(
+            (element) => element.dataset[name] === id,
           )
         : undefined
-    if (wanted.reveal) row(wanted.reveal)?.scrollIntoView?.({ block: 'nearest' })
+    if (wanted.reveal) find('task', wanted.reveal)?.scrollIntoView?.({ block: 'nearest' })
+    const title = wanted.title ? find('title', wanted.title) : null
     const same = wanted.focus ? all.find((check) => check.dataset.check === wanted.focus) : null
     const target =
+      title ??
       same ??
       (wanted.index !== undefined && wanted.index >= 0 && all.length > 0
         ? all[Math.min(wanted.index, all.length - 1)]
@@ -195,7 +266,9 @@ export function Board() {
       if (last) after.current = { reveal: last.id }
 
       const said: string[] = []
-      if (added.length === 1 && added[0]) said.push(`Añadido: ${added[0].title}`)
+      if (added.length === 1 && added[0]) {
+        said.push(`Añadido a ${topicLabel(added[0].topic)}: ${added[0].title}`)
+      }
       if (added.length > 1) said.push(`Añadidos ${added.length} pendientes`)
       if (there.length === 1 && there[0]) {
         const name = named(there[0].id, there[0].title)
@@ -248,11 +321,30 @@ export function Board() {
 
   const closeSheet = useCallback(
     (changed: boolean) => {
-      if (changed && sheetId) flash([sheetId])
+      if (sheetId) {
+        // Its row may have moved (another topic, now important…): the focus follows it.
+        after.current = { title: sheetId, ...(changed ? { reveal: sheetId } : {}) }
+        if (changed) flash([sheetId])
+        // Something done moved to another topic: its «Hechos» open, to see it there.
+        const task = useTasks.getState().tasks.find((candidate) => candidate.id === sheetId)
+        if (task && task.doneAt !== null) {
+          setOpenDone((current) =>
+            current.has(task.topic) ? current : new Set(current).add(task.topic),
+          )
+        }
+      }
       setSheetId(null)
     },
     [flash, sheetId],
   )
+
+  const fold = useCallback((topic: TopicId) => {
+    setOpenDone((current) => {
+      const next = new Set(current)
+      if (!next.delete(topic)) next.add(topic)
+      return next
+    })
+  }, [])
 
   const remove = useCallback(
     (task: Task) => {
@@ -266,7 +358,7 @@ export function Board() {
         label: 'Deshacer',
         onAction: () => {
           useTasks.getState().restore(removed)
-          if (removed.doneAt !== null) setDoneOpen(true)
+          if (removed.doneAt !== null) setOpenDone((current) => new Set(current).add(removed.topic))
           flash([removed.id])
           after.current = { focus: removed.id, reveal: removed.id }
           announce(`${taskName(removed)}: vuelve a la lista`)
@@ -281,6 +373,7 @@ export function Board() {
       key={task.id}
       task={task}
       timeZone={timeZone}
+      today={today}
       flash={flashing.has(task.id)}
       onToggle={toggle}
       onOpen={open}
@@ -288,49 +381,31 @@ export function Board() {
   )
 
   let content: ReactNode
-  if (!hasCopy && view.total === 0 && (status === 'idle' || status === 'loading')) {
+  if (!hasCopy && tasks.length === 0 && (status === 'idle' || status === 'loading')) {
     content = (
       <p className={tasksStyles.problem} role="status">
         Cargando la lista…
       </p>
     )
-  } else if (!hasCopy && view.total === 0 && status === 'error') {
+  } else if (!hasCopy && tasks.length === 0 && status === 'error') {
     content = (
       <div className={tasksStyles.problem}>
         <p>No se pudo cargar la lista.</p>
         <Button onClick={() => useTasks.getState().retry()}>Reintentar</Button>
       </div>
     )
-  } else if (view.total === 0) {
+  } else if (tasks.length === 0) {
     content = <EmptyBoard />
   } else {
-    content = (
-      <section className={tasksStyles.section} aria-labelledby="pendientes">
-        <h2 id="pendientes">
-          Pendientes <span className={tasksStyles.count}>· {view.pending.length}</span>
-        </h2>
-        <div className={tasksStyles.card}>
-          {view.pending.length === 0 ? (
-            <p className={tasksStyles.nothing}>No queda nada pendiente.</p>
-          ) : null}
-          {view.pending.map(row)}
-          {view.done.length > 0 ? (
-            <>
-              <button
-                type="button"
-                className={tasksStyles.fold}
-                aria-expanded={doneOpen}
-                onClick={() => setDoneOpen((isOpen) => !isOpen)}
-              >
-                <ChevronIcon open={doneOpen} />
-                {`Hechos · ${view.done.length}`}
-              </button>
-              {doneOpen ? view.done.map(row) : null}
-            </>
-          ) : null}
-        </div>
-      </section>
-    )
+    content = sections.map((section) => (
+      <Topic
+        key={section.topic}
+        section={section}
+        open={openDone.has(section.topic)}
+        onFold={fold}
+        row={row}
+      />
+    ))
   }
 
   return (
@@ -346,7 +421,7 @@ export function Board() {
           ]}
         />
       </header>
-      {view.total > 0 ? <Progress done={view.done.length} total={view.total} /> : null}
+      {tasks.length > 0 ? <Progress done={doneCount} total={tasks.length} /> : null}
       <AddForm onAdd={add} />
       <div ref={list}>{content}</div>
       <p className="sr-only" aria-live="polite">

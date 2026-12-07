@@ -24,7 +24,7 @@ function renderBoard(
   change: (routes: Record<string, Handler>) => Record<string, Handler> = () => ({}),
 ) {
   const server = fakeHouseholdServer(tasks)
-  mockApi({ ...server.routes, ...change(server.routes) })
+  const api = mockApi({ ...server.routes, ...change(server.routes) })
   useSession.setState({ status: 'authenticated', user: ANA })
   render(
     <>
@@ -32,7 +32,14 @@ function renderBoard(
       <Toaster />
     </>,
   )
-  return { server }
+  return { server, api }
+}
+
+/** The row of a task, by the name of its circle. */
+function rowOf(name: string | RegExp): HTMLElement {
+  const row = screen.getByRole('checkbox', { name }).closest<HTMLElement>('[data-task]')
+  if (!row) throw new Error(`No row for ${name}`)
+  return row
 }
 
 const addField = () => screen.getByLabelText('Añadir pendientes, uno por línea')
@@ -97,7 +104,7 @@ describe('the list', () => {
     expect(screen.getByText('1 de 2 hechos')).toBeVisible()
     await waitFor(() => expect(server.state.tasks[0]).toMatchObject({ doneBy: 'Ana' }))
 
-    const fold = screen.getByRole('button', { name: 'Hechos · 1' })
+    const fold = screen.getByRole('button', { name: 'Hechos · 1 (Otros)' })
     expect(fold).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(fold)
     expect(fold).toHaveAttribute('aria-expanded', 'true')
@@ -194,5 +201,193 @@ describe('the list', () => {
     reachable = true
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
     expect(await screen.findByRole('checkbox', { name: '#1 Vender el carro' })).toBeVisible()
+  })
+})
+
+describe('the list by topic', () => {
+  beforeEach(() => {
+    // Monday 7 December 2026, at noon (only the date: timers stay real).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T12:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('goes topic by topic with what is left and its progress; the important and the dated first', async () => {
+    renderBoard([
+      makeTask(1, 'Comprar un colchón', { topic: 'shopping' }),
+      makeTask(2, 'Averiguar requisitos de residencia', { topic: 'legal' }),
+      makeTask(3, 'Renovar los pasaportes', {
+        topic: 'legal',
+        labels: ['allá'],
+        dueDate: '2026-12-11',
+      }),
+      makeTask(4, 'Apostillar los títulos', { topic: 'legal', important: true }),
+      makeTask(5, 'Sacar las actas', {
+        topic: 'legal',
+        doneAt: '2026-12-05T10:00:00.000Z',
+        doneBy: 'Luis',
+      }),
+      makeTask(6, 'Certificado de salud de los perros', { topic: 'pets', dueDate: '2026-12-05' }),
+      makeTask(7, 'Vacunas de los perros', { topic: 'pets', dueDate: '2026-12-07' }),
+    ])
+    await screen.findByRole('checkbox', { name: '#1 Comprar un colchón' })
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.id)).toEqual([
+      'tema-legal',
+      'tema-pets',
+      'tema-shopping',
+    ])
+    expect(screen.getByRole('heading', { name: 'Legal · 3, 1 de 4 hechos' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Mascotas · 2, 0 de 2 hechos' })).toBeVisible()
+    expect(screen.getByText('1 de 7 hechos')).toBeVisible()
+
+    const legal = screen.getByRole('region', { name: /^Legal/ })
+    expect(
+      within(legal)
+        .getAllByRole('checkbox')
+        .map((check) => check.getAttribute('aria-label')),
+    ).toEqual([
+      '#4 Apostillar los títulos',
+      '#3 Renovar los pasaportes',
+      '#2 Averiguar requisitos de residencia',
+    ])
+    expect(within(legal).getByRole('button', { name: 'Hechos · 1 (Legal)' })).toBeVisible()
+    expect(within(rowOf('#4 Apostillar los títulos')).getByRole('img')).toHaveAccessibleName(
+      'Importante',
+    )
+    expect(rowOf('#3 Renovar los pasaportes')).toHaveTextContent('vie 11 dic')
+    expect(rowOf('#3 Renovar los pasaportes')).toHaveTextContent('#allá')
+    expect(rowOf('#6 Certificado de salud de los perros')).toHaveTextContent('Atrasado · 5 dic')
+    expect(rowOf('#7 Vacunas de los perros')).toHaveTextContent('Hoy')
+  })
+
+  it('shows what is added at once in its topic, with its labels and its date', async () => {
+    const { server } = renderBoard([makeTask(1, 'Comprar un colchón', { topic: 'shopping' })])
+    await screen.findByRole('checkbox', { name: '#1 Comprar un colchón' })
+    await userEvent.type(addField(), 'vender el carro #acá para el 15/1{Enter}')
+
+    const selling = screen.getByRole('region', { name: /^Ventas/ })
+    expect(within(selling).getByRole('checkbox', { name: /Vender el carro$/ })).toBeVisible()
+    const row = rowOf(/Vender el carro$/)
+    expect(row).toHaveTextContent('vie 15 ene')
+    expect(row).toHaveTextContent('#acá')
+    expect(screen.getByText('Añadido a Ventas: Vender el carro')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(server.state.tasks.at(-1)).toMatchObject({
+        number: 2,
+        title: 'Vender el carro',
+        topic: 'selling',
+        labels: ['acá'],
+        dueDate: '2027-01-15',
+      }),
+    )
+  })
+
+  it('moves a task to the topic chosen in its sheet at once, and saves it', async () => {
+    const { server, api } = renderBoard([
+      makeTask(1, 'Llamar a la abuela'),
+      makeTask(2, 'Cancelar el internet', { topic: 'home' }),
+    ])
+    await userEvent.click(await screen.findByRole('button', { name: 'Llamar a la abuela' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Pendiente #1' })
+    const topics = within(sheet).getByRole('group', { name: 'Tema' })
+    expect(
+      within(topics)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual([
+      'Legal',
+      'Dinero',
+      'Salud',
+      'Mascotas',
+      'Ventas',
+      'Envíos',
+      'Viaje',
+      'Casa',
+      'Compras',
+      'Otros',
+    ])
+    expect(within(topics).getByRole('button', { name: 'Otros' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await userEvent.click(within(topics).getByRole('button', { name: 'Casa' }))
+    expect(within(topics).getByRole('button', { name: 'Casa' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Listo' }))
+
+    const home = screen.getByRole('region', { name: /^Casa/ })
+    expect(within(home).getByRole('checkbox', { name: '#1 Llamar a la abuela' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: /^Otros/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Llamar a la abuela' })).toHaveFocus()
+    await waitFor(() => expect(server.state.tasks[0]?.topic).toBe('home'))
+    expect(api.calls.find((call) => call.key.startsWith('PATCH'))?.body).toEqual({ topic: 'home' })
+  })
+
+  it('changes the date, important and the labels in the sheet, suggesting those of the household', async () => {
+    const { server, api } = renderBoard([
+      makeTask(1, 'Vender el carro', { topic: 'selling', dueDate: '2026-12-11' }),
+      makeTask(2, 'Renovar los pasaportes', { topic: 'legal', labels: ['urgente', 'Acá'] }),
+    ])
+    await userEvent.click(await screen.findByRole('button', { name: 'Vender el carro' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Pendiente #1' })
+
+    const date = within(sheet).getByLabelText<HTMLInputElement>('Fecha')
+    expect(date.value).toBe('2026-12-11')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Quitar' }))
+    expect(date.value).toBe('')
+    expect(date).toHaveFocus()
+    expect(within(sheet).queryByRole('button', { name: 'Quitar' })).toBeNull()
+
+    const important = within(sheet).getByRole('button', { name: 'Importante' })
+    await userEvent.click(important)
+    expect(important).toHaveAttribute('aria-pressed', 'true')
+
+    const labels = within(sheet).getByLabelText('Etiquetas')
+    expect(within(sheet).getByRole('button', { name: 'Añadir #urgente' })).toBeVisible()
+    await userEvent.type(labels, 'AC')
+    expect(within(sheet).queryByRole('button', { name: 'Añadir #urgente' })).toBeNull()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Añadir #Acá' }))
+    expect(labels).toHaveValue('')
+    expect(labels).toHaveFocus()
+    // A comma adds it, in the household's form; what is left is added on closing.
+    await userEvent.type(labels, 'URGENTE,allá')
+    expect(within(sheet).getByRole('button', { name: 'Quitar #urgente' })).toBeVisible()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Quitar #Acá' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Listo' }))
+
+    const row = rowOf('#1 Vender el carro')
+    expect(row).toHaveTextContent('#urgente#allá')
+    expect(within(row).getByRole('img', { name: 'Importante' })).toBeVisible()
+    await waitFor(() =>
+      expect(server.state.tasks[0]).toMatchObject({
+        dueDate: null,
+        important: true,
+        labels: ['urgente', 'allá'],
+      }),
+    )
+    // Only what changed goes.
+    expect(api.calls.find((call) => call.key.startsWith('PATCH'))?.body).toEqual({
+      dueDate: null,
+      important: true,
+      labels: ['urgente', 'allá'],
+    })
+  })
+
+  it('takes up to five labels: then the field goes, and the focus stays on the last one', async () => {
+    renderBoard([makeTask(1, 'Vender el carro')])
+    await userEvent.click(await screen.findByRole('button', { name: 'Vender el carro' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Pendiente #1' })
+    await userEvent.type(within(sheet).getByLabelText('Etiquetas'), 'a,b,c,d,e{Enter}')
+    expect(within(sheet).queryByRole('textbox', { name: 'Etiquetas' })).toBeNull()
+    expect(within(sheet).getByRole('button', { name: 'Quitar #e' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    expect(within(sheet).queryByRole('button', { name: 'Quitar #e' })).toBeNull()
+    expect(within(sheet).getByRole('textbox', { name: 'Etiquetas' })).toHaveFocus()
   })
 })

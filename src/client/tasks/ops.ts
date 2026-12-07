@@ -3,7 +3,6 @@
 // change can be applied again over a newer copy of the household.
 
 import type { HouseholdSnapshot } from '../../shared/household'
-import { sortTasks } from '../../shared/order'
 import type {
   AddOutcome,
   AddTasksResponse,
@@ -209,18 +208,4 @@ export function describeAdd(before: Task[], op: Extract<TaskOp, { kind: 'add' }>
     })
   }
   return feedback
-}
-
-export interface TasksView {
-  /** What is pending, in the order of the list. */
-  pending: Task[]
-  /** What is done, the most recent first. */
-  done: Task[]
-  total: number
-}
-
-export function viewTasks(tasks: readonly Task[]): TasksView {
-  const sorted = sortTasks(tasks)
-  const pending = sorted.filter((task) => task.doneAt === null)
-  return { pending, done: sorted.slice(pending.length), total: sorted.length }
 }

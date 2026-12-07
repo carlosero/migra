@@ -1,5 +1,5 @@
-import { type MouseEvent, memo } from 'react'
-import { shortDay } from '../../shared/dates'
+import { type CSSProperties, type MouseEvent, memo } from 'react'
+import { dateGroup, dueLabel, shortDay } from '../../shared/dates'
 import type { Task } from '../../shared/task'
 import { taskName } from './describe'
 import styles from './Tasks.module.css'
@@ -8,24 +8,38 @@ interface TaskRowProps {
   task: Task
   /** The household's, for the day it was done. */
   timeZone: string
+  /** Today in the household, 'YYYY-MM-DD': how its date reads. */
+  today: string
   flash: boolean
   /** `viaKeyboard`: the row will leave its place, so the focus has to go somewhere. */
   onToggle: (task: Task, viaKeyboard: boolean) => void
   onOpen: (task: Task) => void
 }
 
+/** Its date as the row says it: in the warning colour if it is late (with the word too). */
+function Due({ date, today }: { date: string; today: string }) {
+  const group = dateGroup(date, today)
+  const tone = group === 'overdue' ? styles.over : group === 'today' ? styles.today : null
+  return (
+    <span className={tone ? `${styles.due} ${tone}` : styles.due}>{dueLabel(date, today)}</span>
+  )
+}
+
 /** A row: the circle marks it done (or pending again); the title opens its sheet. */
 export const TaskRow = memo(function TaskRow({
   task,
   timeZone,
+  today,
   flash,
   onToggle,
   onOpen,
 }: TaskRowProps) {
   const done = task.doneAt !== null
   const classes = [styles.row, done ? styles.done : null, flash ? styles.flash : null]
+  const topic = { '--c': `var(--${task.topic})` } as CSSProperties
+  const meta = done || task.dueDate !== null || task.labels.length > 0
   return (
-    <div className={classes.filter(Boolean).join(' ')} data-task={task.id}>
+    <div className={classes.filter(Boolean).join(' ')} style={topic} data-task={task.id}>
       {/* biome-ignore lint/a11y/useSemanticElements: a round 50px target that draws its own circle, as in the reference design */}
       <button
         type="button"
@@ -44,14 +58,32 @@ export const TaskRow = memo(function TaskRow({
           type="button"
           className={styles.title}
           aria-haspopup="dialog"
+          data-title={task.id}
           onClick={() => onOpen(task)}
         >
+          {task.important ? (
+            <>
+              <span className={styles.star} role="img" aria-label="Importante">
+                ★
+              </span>{' '}
+            </>
+          ) : null}
           {task.title}
         </button>
-        {task.doneAt !== null ? (
+        {meta ? (
           <div className={styles.meta}>
-            {task.doneBy ? `${task.doneBy} · ` : ''}
-            {shortDay(task.doneAt, timeZone)}
+            {task.dueDate !== null && !done ? <Due date={task.dueDate} today={today} /> : null}
+            {task.labels.map((label) => (
+              <span key={label} className={styles.chip}>
+                #{label}
+              </span>
+            ))}
+            {task.doneAt !== null ? (
+              <span>
+                {task.doneBy ? `${task.doneBy} · ` : ''}
+                {shortDay(task.doneAt, timeZone)}
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>

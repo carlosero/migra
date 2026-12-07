@@ -47,7 +47,7 @@ export function AddForm({ onAdd }: AddFormProps) {
         className={styles.addInput}
         rows={1}
         value={text}
-        placeholder="Añadir…"
+        placeholder="Añadir… (#etiqueta · para el 15/1)"
         aria-label="Añadir pendientes, uno por línea"
         autoComplete="off"
         onChange={(event) => setText(event.target.value)}

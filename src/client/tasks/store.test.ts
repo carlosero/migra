@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { sortTasks } from '../../shared/order'
 import type { Task } from '../../shared/task'
 import { setUnauthorizedHandler } from '../api'
 import { type Handler, jsonResponse, mockApi } from '../test/fetch'
 import { fakeHouseholdServer, makeTask } from '../test/householdServer'
-import { viewTasks } from './ops'
-import { createTasksStore, RETRY_DELAYS_MS } from './store'
+import { createTasksStore, RETRY_DELAYS_MS, type TasksDeps } from './store'
 
 const ANA = 'cuenta-de-ana'
 const noNetwork = () => Promise.reject(new TypeError('Failed to fetch'))
@@ -14,11 +14,15 @@ const task = makeTask
 type Routes = Record<string, Handler>
 
 /** A store against a household server in memory; `change` replaces some of its answers. */
-async function setup(tasks: Task[] = [], change: (routes: Routes) => Routes = () => ({})) {
+async function setup(
+  tasks: Task[] = [],
+  change: (routes: Routes) => Routes = () => ({}),
+  deps: Partial<TasksDeps> = {},
+) {
   const server = fakeHouseholdServer(tasks)
   const api = mockApi({ ...server.routes, ...change(server.routes) })
   const notify = vi.fn()
-  const store = createTasksStore({ notify, online: () => true, me: () => 'Ana' })
+  const store = createTasksStore({ notify, online: () => true, me: () => 'Ana', ...deps })
   store.getState().open(ANA)
   await vi.waitFor(() => expect(store.getState().status).toBe('ready'))
   const keys = () => api.calls.map((call) => call.key)
@@ -32,10 +36,8 @@ async function settled(store: Store) {
 }
 
 /** What the list shows, in its order: number, title and whether it is done. */
-const titles = (store: Store) => {
-  const { pending, done } = viewTasks(store.getState().tasks)
-  return [...pending, ...done].map((t) => [t.number, t.title, t.doneAt !== null])
-}
+const titles = (store: Store) =>
+  sortTasks(store.getState().tasks).map((t) => [t.number, t.title, t.doneAt !== null])
 
 afterEach(() => {
   vi.useRealTimers()
@@ -66,6 +68,42 @@ describe('the list of the household', () => {
       [3, 'Sacar el pasaporte', false],
     ])
     expect(server.state.tasks).toHaveLength(3)
+  })
+
+  it('reads labels and a date at the end, and shows it at once in the topic it will likely have', async () => {
+    // Monday 7 December 2026, at noon.
+    const now = () => Date.UTC(2026, 11, 7, 12)
+    const { store, server, api } = await setup(
+      [task(1, 'Sacar el pasaporte', { labels: ['Acá'] })],
+      undefined,
+      { now },
+    )
+    const [added] = store.getState().add('vender el carro #aca para el 15/1')
+    const id = added?.id ?? ''
+    expect(store.getState().tasks.find((t) => t.id === id)).toMatchObject({
+      number: null,
+      title: 'Vender el carro',
+      topic: 'selling',
+      labels: ['Acá'],
+      dueDate: '2027-01-15',
+    })
+    await settled(store)
+    // The topic is the server's to choose: it is not sent.
+    expect(api.calls.find((call) => call.key === 'POST /api/tasks')?.body).toEqual({
+      tasks: [{ id, title: 'Vender el carro', labels: ['Acá'], dueDate: '2027-01-15' }],
+    })
+    expect(server.state.tasks.at(-1)).toMatchObject({ number: 2, topic: 'selling' })
+  })
+
+  it('reads «mañana» as the day after today in the household, wherever the browser is', async () => {
+    const now = () => Date.UTC(2026, 11, 7, 12)
+    const { store, server } = await setup([], undefined, { now })
+    // There it is already Tuesday 8 December (UTC+13).
+    server.state.household.timezone = 'Pacific/Auckland'
+    server.state.revision++
+    await store.getState().load()
+    const [added] = store.getState().add('Llamar al veterinario mañana')
+    expect(store.getState().tasks.find((t) => t.id === added?.id)?.dueDate).toBe('2026-12-09')
   })
 
   it('sends the changes in order: marking what was just added waits for it', async () => {

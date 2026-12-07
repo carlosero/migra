@@ -10,7 +10,6 @@ import {
   inStep,
   type TaskOp,
   titleTaken,
-  viewTasks,
 } from './ops'
 
 const T0 = '2026-12-07T10:00:00.000Z'
@@ -203,19 +202,5 @@ describe('the answer of the server', () => {
     expect(applyResponse(base, { kind: 'delete', id: 'pasaporte' }, { revision: 4 }).tasks).toEqual(
       [pasajes],
     )
-  })
-})
-
-describe('viewTasks', () => {
-  it('splits what is pending, in order, from what is done', () => {
-    const view = viewTasks([
-      pasajes,
-      task('b', { number: 5 }),
-      task('a', { number: 4, important: true }),
-      task('c', { number: 3, doneAt: T1 }),
-    ])
-    expect(view.pending.map((t) => t.id)).toEqual(['a', 'b'])
-    expect(view.done.map((t) => t.id)).toEqual(['c', 'pasajes'])
-    expect(view.total).toBe(4)
   })
 })

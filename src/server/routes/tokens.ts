@@ -7,8 +7,9 @@ import {
   type TokensResponse,
 } from '../../shared/tokens'
 import type { PersonalTokens } from '../domain/tokens'
+import { isUuid } from '../sql'
 import { type AppEnv, sessionUser } from './auth'
-import { isUuid, readBody } from './request'
+import { readBody } from './request'
 
 /** The personal tokens of the session's account (Ajustes › Tokens personales). */
 export function tokenRoutes(tokens: PersonalTokens): Hono<AppEnv> {

@@ -145,6 +145,11 @@ export interface AuthLimiters {
   invitesByIp: RateLimiter
   /** OAuth clients registered from one IP: 10 in an hour block it for an hour. */
   oauthRegisterByIp: RateLimiter
+  /**
+   * OAuth clients registered from anywhere: 100 in an hour stop registration
+   * for an hour. IPs can be many (or forged, see clientIp); rows cannot.
+   */
+  oauthRegisterAll: RateLimiter
 }
 
 export function defaultAuthLimiters(): AuthLimiters {
@@ -154,5 +159,6 @@ export function defaultAuthLimiters(): AuthLimiters {
     signupByIp: new RateLimiter({ max: 5, windowMs: 60 * MINUTE, blockMs: 60 * MINUTE }),
     invitesByIp: new RateLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
     oauthRegisterByIp: new RateLimiter({ max: 10, windowMs: 60 * MINUTE, blockMs: 60 * MINUTE }),
+    oauthRegisterAll: new RateLimiter({ max: 100, windowMs: 60 * MINUTE, blockMs: 60 * MINUTE }),
   }
 }

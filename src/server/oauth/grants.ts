@@ -1,5 +1,6 @@
 import { OAUTH_SCOPE } from '../../shared/oauth'
 import type { OAuthStore, TokenPair } from '../domain/oauth'
+import type { TokenBuckets } from '../mcp/rateLimit'
 import { presentedClient } from './clients'
 import { mcpResource } from './tokens'
 
@@ -16,6 +17,8 @@ export interface TokenError {
     | 'unsupported_grant_type'
     | 'invalid_scope'
     | 'invalid_target'
+    /** Not in RFC 6749: too many refreshes of one grant (with Retry-After). */
+    | 'too_many_requests'
   error_description: string
 }
 
@@ -24,6 +27,7 @@ export type TokenAnswer =
   | { status: 400; body: TokenError }
   /** invalid_client; `basic` when the client tried HTTP Basic (it then gets a challenge). */
   | { status: 401; body: TokenError; basic: boolean }
+  | { status: 429; body: TokenError; retryAfterSeconds: number }
 
 const PARAMETERS = [
   'grant_type',
@@ -47,6 +51,9 @@ export async function answerTokenRequest(input: {
   body: string
   oauth: OAuthStore
   appUrl: string
+  /** Refreshes per grant (an app and an account). */
+  refreshes: TokenBuckets
+  now: () => number
 }): Promise<TokenAnswer> {
   if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(input.contentType ?? '')) {
     return bad('invalid_request', 'Se esperaba application/x-www-form-urlencoded.')
@@ -98,6 +105,22 @@ export async function answerTokenRequest(input: {
   if (grantType === 'refresh_token') {
     const refreshToken = form.get('refresh_token')
     if (!refreshToken) return bad('invalid_request', 'Falta refresh_token.')
+    // Counted per grant, once the token is known to exist: nobody can use up
+    // the refreshes of an app they only know the client_id of.
+    const owner = await input.oauth.refreshTokenOwner(refreshToken)
+    if (owner !== null) {
+      const decision = input.refreshes.take(`${client.clientId} ${owner}`, input.now())
+      if (!decision.allowed) {
+        return {
+          status: 429,
+          retryAfterSeconds: decision.retryAfterSeconds,
+          body: {
+            error: 'too_many_requests',
+            error_description: 'Demasiadas renovaciones seguidas. Espera un momento.',
+          },
+        }
+      }
+    }
     const outcome = await input.oauth.refresh({ refreshToken, clientId: client.clientId })
     return outcome.ok
       ? { status: 200, body: outcome.tokens }

@@ -14,8 +14,9 @@ export const AUTH_METHODS: readonly ClientAuthMethod[] = [
   'client_secret_basic',
 ]
 
-const MAX_REDIRECT_URIS = 10
-const MAX_URI_LENGTH = 2000
+// Real clients register one or two short addresses; the limits keep a row small.
+const MAX_REDIRECT_URIS = 5
+const MAX_URI_LENGTH = 512
 const MAX_NAME_LENGTH = 100
 
 /** An RFC 7591 §3.2.2 error body. */
@@ -48,12 +49,16 @@ export function isAllowedRedirectUri(value: unknown): value is string {
   return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
 }
 
-/** The name as it will be shown: one line, no control characters, at most 100 characters. */
+/**
+ * The name as it will be shown: one line, at most 100 characters, without
+ * control characters or invisible ones (format characters, such as the bidi
+ * controls that would show «Claude» for a name written backwards).
+ */
 function cleanName(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const name = value
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point.
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\p{Cc}/gu, ' ')
+    .replace(/\p{Cf}/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
   return name ? Array.from(name).slice(0, MAX_NAME_LENGTH).join('').trim() : null

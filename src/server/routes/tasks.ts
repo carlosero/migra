@@ -10,8 +10,9 @@ import {
   taskPatchSchema,
 } from '../../shared/task'
 import type { Tasks } from '../domain/tasks'
+import { isUuid } from '../sql'
 import { type AppEnv, sessionUser } from './auth'
-import { isUuid, readBody } from './request'
+import { readBody } from './request'
 
 export interface TaskDeps {
   tasks: Tasks

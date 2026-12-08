@@ -23,7 +23,7 @@ describe('isAllowedRedirectUri', () => {
     'claude://callback',
     '/callback',
     '',
-    `https://claude.example.com/${'a'.repeat(2000)}`,
+    `https://claude.example.com/${'a'.repeat(512)}`,
     // They read one way and parse another.
     'https://evil.example.com\\@claude.example.com/',
     'http:/\\localhost/cb',
@@ -57,6 +57,22 @@ describe('validateRegistration', () => {
     })
   })
 
+  it('takes an address of up to 512 characters', () => {
+    const uri = `https://claude.example.com/${'a'.repeat(512 - 'https://claude.example.com/'.length)}`
+    expect(uri).toHaveLength(512)
+    expect(isAllowedRedirectUri(uri)).toBe(true)
+  })
+
+  it.each([
+    ['a name written backwards behind a bidi control', '\u202Eedualc\u202C', 'edualc'],
+    ['zero-width characters', 'Cl\u200Ba\u200Dude\uFEFF', 'Claude'],
+    ['a tab and a line break', 'Claude\t(web)\r\n', 'Claude (web)'],
+    ['nothing but invisible ones', '\u200B\u2066\u2069', null],
+  ])('leaves no invisible characters in the name: %s', (_, name, expected) => {
+    const result = validateRegistration({ ...valid, client_name: name })
+    expect(result.ok && result.client.clientName).toBe(expected)
+  })
+
   it('cuts a long name and drops an empty one', () => {
     const long = validateRegistration({ ...valid, client_name: 'x'.repeat(300) })
     expect(long.ok && long.client.clientName).toHaveLength(100)
@@ -70,7 +86,7 @@ describe('validateRegistration', () => {
       { redirect_uris: [] },
       { redirect_uris: 'https://claude.example.com/callback' },
       { redirect_uris: ['http://claude.example.com/callback'] },
-      { redirect_uris: Array.from({ length: 11 }, (_, i) => `https://a.example.com/${i}`) },
+      { redirect_uris: Array.from({ length: 6 }, (_, i) => `https://a.example.com/${i}`) },
       { redirect_uris: ['https://evil.example.com\\@claude.example.com/'] },
     ]) {
       const result = validateRegistration(body)

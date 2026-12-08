@@ -21,6 +21,8 @@ export interface AppEnv {
   Variables: {
     /** The account of the request's session, or null without one. */
     user: SessionUser | null
+    /** That session's hash (what the database keys it by), or null. */
+    sessionHash: string | null
   }
 }
 
@@ -80,11 +82,13 @@ function setSessionCookie(c: Context, deps: AuthDeps, token: string, expiresAt: 
 export function loadSession(deps: AuthDeps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     c.set('user', null)
+    c.set('sessionHash', null)
     const token = readSessionCookie(c, deps)
     if (isWellFormedSessionToken(token)) {
       const session = await deps.accounts.findSession(token)
       if (session) {
         c.set('user', session.user)
+        c.set('sessionHash', session.tokenHash)
         if (session.expiresAt - deps.now() < SESSION_TTL_MS - SESSION_RENEW_AFTER_MS) {
           const expiresAt = await deps.accounts.renewSession(session.tokenHash)
           setSessionCookie(c, deps, token, expiresAt)

@@ -200,6 +200,13 @@ export const MIGRATIONS: readonly string[] = [
      RETURN NEW;
    END;
    $$;`,
+
+  // 4 · When each OAuth client got its first «Permitir». Registration is open,
+  // so one that never got it goes a week after it registered.
+  `ALTER TABLE oauth_clients ADD COLUMN approved_at timestamptz;
+   UPDATE oauth_clients c SET approved_at = c.created_at
+    WHERE EXISTS (SELECT 1 FROM oauth_codes WHERE client_id = c.client_id)
+       OR EXISTS (SELECT 1 FROM oauth_tokens WHERE client_id = c.client_id);`,
 ]
 
 // Any constant works: it only has to be the same in every copy of the app.

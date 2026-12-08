@@ -13,13 +13,6 @@ export const HOUSEHOLD_FULL = {
   code: 'household_full',
 } as const satisfies ApiErrorBody
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/** An id from the path that is not a uuid does not exist: no need to ask Postgres. */
-export function isUuid(value: string): boolean {
-  return UUID.test(value)
-}
-
 export type Parsed<T> = { ok: true; data: T } | { ok: false; response: Response }
 
 /** The JSON body checked against `schema`, or the 400 to answer. */

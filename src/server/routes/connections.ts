@@ -2,8 +2,8 @@ import { Hono } from 'hono'
 import type { ApiErrorBody } from '../../shared/api'
 import type { ConnectionsResponse } from '../../shared/oauth'
 import type { OAuthStore } from '../domain/oauth'
+import { isUuid } from '../sql'
 import { type AppEnv, sessionUser } from './auth'
-import { isUuid } from './request'
 
 /** The apps connected by OAuth to the session's account (Ajustes › Apps conectadas). */
 export function connectionRoutes(oauth: OAuthStore): Hono<AppEnv> {

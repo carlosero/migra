@@ -11,7 +11,7 @@ import {
   REFRESH_TOKEN_TTL_MS,
   verifyPkce,
 } from '../oauth/tokens'
-import type { Sql } from '../sql'
+import { isUuid, type Sql } from '../sql'
 import type { SessionUser } from './accounts'
 import { LAST_USED_EVERY_MS } from './tokens'
 
@@ -40,6 +40,8 @@ export interface RegisteredClient extends OAuthClient {
 export interface NewCode {
   clientId: string
   userId: string
+  /** The session that said «Permitir»: if it has ended meanwhile, there is no code. */
+  sessionHash: string
   redirectUri: string
   codeChallenge: string
   resource: string | null
@@ -114,6 +116,16 @@ function sameHash(a: string, b: string): boolean {
 /** Used codes stay this long after they expire, to catch a replay. */
 export const CODE_KEPT_AFTER_EXPIRY_MS = 24 * 60 * 60 * 1000
 
+/**
+ * Rotated refresh tokens a grant keeps: its first one (where «Desde el…» of
+ * «Apps conectadas» counts from) and the latest ones. Enough to catch a stolen
+ * one that comes back, without a row for every hour of the 90 days.
+ */
+export const ROTATED_KEPT = 10
+
+/** A client that never got «Permitir» goes this long after it registered. */
+export const UNUSED_CLIENT_KEPT_MS = 7 * 24 * 60 * 60 * 1000
+
 const INVALID_CODE = 'El código no vale: no existe, caducó o ya se usó.'
 const INVALID_REFRESH = 'El refresh token no vale: no existe, caducó o se revocó.'
 
@@ -160,6 +172,7 @@ export class OAuthStore {
   }
 
   async findClient(clientId: string): Promise<OAuthClient | null> {
+    if (!isUuid(clientId)) return null
     const row = await this.clientRow(clientId)
     return row ? toClient(row) : null
   }
@@ -170,6 +183,7 @@ export class OAuthStore {
    * bring the secret it got when it registered.
    */
   async authenticateClient(clientId: string, secret: string | null): Promise<OAuthClient | null> {
+    if (!isUuid(clientId)) return null
     const row = await this.clientRow(clientId)
     if (!row) return null
     if (row.token_endpoint_auth_method === 'none') return toClient(row)
@@ -189,25 +203,47 @@ export class OAuthStore {
 
   // ---- Codes and tokens -------------------------------------------------------
 
-  /** The code of «Permitir»: bound to the account, the client, its redirect and PKCE. */
-  async issueCode(code: NewCode): Promise<string> {
+  /**
+   * The code of «Permitir»: bound to the account, the client, its redirect and
+   * PKCE. null if the session that asked has ended meanwhile: with the account
+   * locked first, a password change either ended it before (and there is no
+   * code) or waits, and then its trigger takes this code too. A code of the
+   * same app that was not used yet goes: one at a time.
+   */
+  async issueCode(code: NewCode): Promise<string | null> {
     const value = newToken(CODE_PREFIX)
-    await this.sql.query(
-      `INSERT INTO oauth_codes
-         (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [
-        hashToken(value),
-        code.clientId,
-        code.userId,
-        code.redirectUri,
-        code.codeChallenge,
-        OAUTH_SCOPE,
-        code.resource,
-        this.timestamp(CODE_TTL_MS),
-      ],
-    )
-    return value
+    return this.sql.transaction(async (tx) => {
+      await this.lockAccount(tx, code.userId)
+      const [session] = await tx.query<{ user_id: string }>(
+        'SELECT user_id FROM sessions WHERE token_hash = $1 AND user_id = $2 AND expires_at > $3',
+        [code.sessionHash, code.userId, this.timestamp()],
+      )
+      if (!session) return null
+      await tx.query(
+        'DELETE FROM oauth_codes WHERE user_id = $1 AND client_id = $2 AND used_at IS NULL',
+        [code.userId, code.clientId],
+      )
+      await tx.query(
+        'UPDATE oauth_clients SET approved_at = $2 WHERE client_id = $1 AND approved_at IS NULL',
+        [code.clientId, this.timestamp()],
+      )
+      await tx.query(
+        `INSERT INTO oauth_codes
+           (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          hashToken(value),
+          code.clientId,
+          code.userId,
+          code.redirectUri,
+          code.codeChallenge,
+          OAUTH_SCOPE,
+          code.resource,
+          this.timestamp(CODE_TTL_MS),
+        ],
+      )
+      return value
+    })
   }
 
   /**
@@ -224,7 +260,7 @@ export class OAuthStore {
     const owner = await this.ownerOf('oauth_codes', 'code_hash', codeHash)
     if (!owner) return { ok: false, description: INVALID_CODE }
     return this.sql.transaction(async (tx) => {
-      await this.lockAccount(tx, owner, 'FOR SHARE')
+      await this.lockAccount(tx, owner)
       const [row] = await tx.query<CodeRow>(
         `SELECT client_id, user_id, redirect_uri, code_challenge, expires_at, used_at
            FROM oauth_codes
@@ -268,7 +304,7 @@ export class OAuthStore {
     )
     if (!owner) return { ok: false, description: INVALID_REFRESH }
     return this.sql.transaction(async (tx) => {
-      await this.lockAccount(tx, owner, 'FOR SHARE')
+      await this.lockAccount(tx, owner)
       const [row] = await tx.query<TokenRow>(
         `SELECT token_hash, client_id, user_id, expires_at, revoked_at, rotated_at
            FROM oauth_tokens
@@ -289,8 +325,35 @@ export class OAuthStore {
         tokenHash,
         this.timestamp(),
       ])
+      await this.trimRotated(tx, row.client_id, row.user_id)
       return { ok: true, tokens: await this.issuePair(tx, row.client_id, row.user_id) }
     })
+  }
+
+  /** The account a refresh token belongs to (for the limit per grant), or null. */
+  async refreshTokenOwner(refreshToken: string): Promise<string | null> {
+    return this.ownerOf(
+      'oauth_tokens',
+      'token_hash',
+      hashToken(refreshToken),
+      "AND kind = 'refresh'",
+    )
+  }
+
+  /** Of a grant's rotated refresh tokens, only the first and the latest stay (see ROTATED_KEPT). */
+  private async trimRotated(tx: Sql, clientId: string, userId: string): Promise<void> {
+    const rotated = `FROM oauth_tokens
+        WHERE user_id = $1 AND client_id = $2 AND kind = 'refresh'
+          AND rotated_at IS NOT NULL AND revoked_at IS NULL`
+    await tx.query(
+      `DELETE ${rotated}
+          AND token_hash NOT IN (
+            (SELECT token_hash ${rotated} ORDER BY created_at, token_hash LIMIT 1)
+            UNION ALL
+            (SELECT token_hash ${rotated} ORDER BY rotated_at DESC, token_hash LIMIT $3)
+          )`,
+      [userId, clientId, ROTATED_KEPT - 1],
+    )
   }
 
   /** Who a code or token belongs to, read without locks (see lockAccount). */
@@ -309,17 +372,17 @@ export class OAuthStore {
 
   /**
    * Locks the account's row before any code or token of it. Under READ
-   * COMMITTED, locking only the code or the token is not enough: a
-   * disconnect (UPDATE … revoked_at) or the password trigger (DELETE) that
-   * runs while a refresh inserts its new pair would not see that pair, and it
-   * would outlive the revocation. Exchanges and refreshes take the account
-   * FOR SHARE (they do not wait for each other); a disconnect takes it FOR
-   * UPDATE, and changing the password locks it too, before its trigger runs.
-   * So each waits for the other. The order is always users first, then codes
-   * or tokens, so they cannot deadlock.
+   * COMMITTED, locking only the code or the token is not enough: a revocation
+   * (a disconnect, a replay, or the password trigger's DELETE) that runs while
+   * another request inserts a new pair would not see that pair, and it would
+   * outlive the revocation. So «Permitir», exchanges, refreshes and disconnects
+   * of one account go one at a time, and changing the password locks the row
+   * too, before its trigger runs. FOR NO KEY UPDATE, so rows that only point
+   * to the account (a new task, a session) do not wait. The order is always
+   * users first, then codes or tokens, so they cannot deadlock.
    */
-  private async lockAccount(tx: Sql, userId: string, mode: 'FOR SHARE' | 'FOR UPDATE') {
-    await tx.query(`SELECT 1 FROM users WHERE id = $1 ${mode}`, [userId])
+  private async lockAccount(tx: Sql, userId: string) {
+    await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId])
   }
 
   private async issuePair(tx: Sql, clientId: string, userId: string): Promise<TokenPair> {
@@ -441,7 +504,7 @@ export class OAuthStore {
   async disconnect(userId: string, clientId: string): Promise<boolean> {
     return this.sql.transaction(async (tx) => {
       // Users first, as in exchangeCode and refresh (see lockAccount).
-      await this.lockAccount(tx, userId, 'FOR UPDATE')
+      await this.lockAccount(tx, userId)
       const [live] = await tx.query<{ n: number }>(
         `SELECT count(*)::int AS n
            FROM oauth_tokens
@@ -465,6 +528,21 @@ export class OAuthStore {
     const rows = await this.sql.query<{ code_hash: string }>(
       'DELETE FROM oauth_codes WHERE expires_at < $1 RETURNING code_hash',
       [this.timestamp(-CODE_KEPT_AFTER_EXPIRY_MS)],
+    )
+    return rows.length
+  }
+
+  /**
+   * Clients that never got «Permitir», a week after they registered
+   * (registration is open: this keeps them from piling up). One that got it
+   * stays: Claude comes back with the same client_id when it has to ask again.
+   */
+  async deleteUnusedClients(): Promise<number> {
+    const rows = await this.sql.query<{ client_id: string }>(
+      `DELETE FROM oauth_clients
+        WHERE approved_at IS NULL AND created_at < $1
+        RETURNING client_id`,
+      [this.timestamp(-UNUSED_CLIENT_KEPT_MS)],
     )
     return rows.length
   }

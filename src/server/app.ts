@@ -20,7 +20,13 @@ import { type AppEnv, type AuthDeps, authRoutes, loadSession, requireSession } f
 import { connectionRoutes } from './routes/connections'
 import { householdRoutes } from './routes/household'
 import { inviteRoutes } from './routes/invites'
-import { type OAuthDeps, oauthApiRoutes, oauthRoutes } from './routes/oauth'
+import {
+  OAUTH_DECISION_LIMIT,
+  OAUTH_REFRESH_LIMIT,
+  type OAuthDeps,
+  oauthApiRoutes,
+  oauthRoutes,
+} from './routes/oauth'
 import { taskRoutes } from './routes/tasks'
 import { tokenRoutes } from './routes/tokens'
 import { csrfGuard, ROBOTS_TXT, securityHeaders } from './security'
@@ -62,6 +68,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     households,
     appUrl: config.appUrl,
     registerByIp: authDeps.limiters.oauthRegisterByIp,
+    registerAll: authDeps.limiters.oauthRegisterAll,
+    decisions: new TokenBuckets(OAUTH_DECISION_LIMIT),
+    refreshes: new TokenBuckets(OAUTH_REFRESH_LIMIT),
     now,
   }
 

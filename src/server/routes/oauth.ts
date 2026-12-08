@@ -10,7 +10,8 @@ import {
 import { z } from '../../shared/zod'
 import type { Households } from '../domain/households'
 import type { OAuthStore } from '../domain/oauth'
-import type { RateLimiter } from '../limits'
+import { ipLimitKey, type RateLimiter } from '../limits'
+import type { BucketRule, TokenBuckets } from '../mcp/rateLimit'
 import {
   type AuthorizeValidation,
   clientRedirect,
@@ -29,10 +30,25 @@ export interface OAuthDeps {
   households: Households
   /** The issuer (APP_URL). */
   appUrl: string
-  /** Registrations from one IP: 10 an hour. */
+  /** Registrations from one IP (an IPv6 by its /64). */
   registerByIp: RateLimiter
+  /** Registrations from anywhere. */
+  registerAll: RateLimiter
+  /** «Permitir» and «Cancelar», per account (see OAUTH_DECISION_LIMIT). */
+  decisions: TokenBuckets
+  /** Refreshes, per grant: an app and an account (see OAUTH_REFRESH_LIMIT). */
+  refreshes: TokenBuckets
   now: () => number
 }
+
+/** «Permitir» or «Cancelar» of one account: 10 in a row, then one every 6 seconds. */
+export const OAUTH_DECISION_LIMIT: BucketRule = { capacity: 10, refillPerSecond: 1 / 6 }
+
+/** Refreshes of one grant: 5 in a row, then one a minute (an app needs one an hour). */
+export const OAUTH_REFRESH_LIMIT: BucketRule = { capacity: 5, refillPerSecond: 1 / 60 }
+
+/** The key of the limit on registrations from anywhere. */
+const ANYWHERE = '*'
 
 /** No proxy or browser keeps a credential (RFC 6749 §5.1). */
 function noStore(c: Context): void {
@@ -72,40 +88,57 @@ export function oauthRoutes(deps: OAuthDeps): Hono {
 
   app.post('/oauth/register', async (c) => {
     noStore(c)
-    const ip = clientIp(c)
-    const decision = deps.registerByIp.check(ip, deps.now())
-    if (!decision.allowed) {
-      c.header('Retry-After', String(decision.retryAfterSeconds))
-      return c.json(
-        {
-          error: 'too_many_requests',
-          error_description: 'Demasiados registros desde esta dirección. Espera un rato.',
-        },
-        429,
+    const tooMany = (retryAfterSeconds: number, description: string) => {
+      c.header('Retry-After', String(retryAfterSeconds))
+      return c.json({ error: 'too_many_requests', error_description: description }, 429)
+    }
+    // Both slots are taken before any await, so registrations sent at once
+    // cannot all pass; every client created counts.
+    const now = deps.now()
+    const ip = ipLimitKey(clientIp(c))
+    const byIp = deps.registerByIp.start(ip, now)
+    if (!byIp.allowed) {
+      return tooMany(
+        byIp.retryAfterSeconds,
+        'Demasiados registros desde esta dirección. Espera un rato.',
       )
     }
-    const body: unknown = await c.req.json().catch(() => undefined)
-    const checked = validateRegistration(body)
-    if (!checked.ok) return c.json(checked.error, 400)
+    const anywhere = deps.registerAll.start(ANYWHERE, now)
+    if (!anywhere.allowed) {
+      deps.registerByIp.finish(ip, now, false)
+      return tooMany(
+        anywhere.retryAfterSeconds,
+        'Demasiados registros ahora mismo. Espera un rato.',
+      )
+    }
+    let created = false
+    try {
+      const body: unknown = await c.req.json().catch(() => undefined)
+      const checked = validateRegistration(body)
+      if (!checked.ok) return c.json(checked.error, 400)
 
-    const client = await deps.oauth.registerClient(checked.client)
-    deps.registerByIp.hit(ip, deps.now())
-    return c.json(
-      {
-        client_id: client.clientId,
-        client_id_issued_at: Math.floor(Date.parse(client.createdAt) / 1000),
-        ...(client.clientSecret === null
-          ? {}
-          : { client_secret: client.clientSecret, client_secret_expires_at: 0 }),
-        ...(client.clientName === null ? {} : { client_name: client.clientName }),
-        redirect_uris: client.redirectUris,
-        grant_types: [...GRANT_TYPES],
-        response_types: ['code'],
-        token_endpoint_auth_method: client.authMethod,
-        scope: OAUTH_SCOPE,
-      },
-      201,
-    )
+      const client = await deps.oauth.registerClient(checked.client)
+      created = true
+      return c.json(
+        {
+          client_id: client.clientId,
+          client_id_issued_at: Math.floor(Date.parse(client.createdAt) / 1000),
+          ...(client.clientSecret === null
+            ? {}
+            : { client_secret: client.clientSecret, client_secret_expires_at: 0 }),
+          ...(client.clientName === null ? {} : { client_name: client.clientName }),
+          redirect_uris: client.redirectUris,
+          grant_types: [...GRANT_TYPES],
+          response_types: ['code'],
+          token_endpoint_auth_method: client.authMethod,
+          scope: OAUTH_SCOPE,
+        },
+        201,
+      )
+    } finally {
+      deps.registerByIp.finish(ip, deps.now(), created)
+      deps.registerAll.finish(ANYWHERE, deps.now(), created)
+    }
   })
 
   app.get('/oauth/authorize', async (c) => {
@@ -113,7 +146,10 @@ export function oauthRoutes(deps: OAuthDeps): Hono {
     const url = new URL(c.req.url)
     const result = await validateAuthorizeRequest(url.searchParams, deps)
     if (result.kind === 'page') return c.html(errorPage(result.message), 400)
-    if (result.kind === 'redirect') return c.redirect(errorRedirect(result, deps.appUrl), 302)
+    // Registration is open, so a registered redirect_uri may be anyone's: a
+    // link alone never sends the browser there, or this would be an open
+    // redirector. Only a decision on /conectar, which shows the host, does.
+    if (result.kind === 'redirect') return c.html(errorPage(result.description), 400)
     // The screen of «Permitir» takes the same query and sends it back.
     return c.redirect(`/conectar${url.search}`, 302)
   })
@@ -126,10 +162,13 @@ export function oauthRoutes(deps: OAuthDeps): Hono {
       body: await c.req.text(),
       oauth: deps.oauth,
       appUrl: deps.appUrl,
+      refreshes: deps.refreshes,
+      now: deps.now,
     })
     if (answer.status === 401 && answer.basic) {
       c.header('WWW-Authenticate', 'Basic realm="migra"')
     }
+    if (answer.status === 429) c.header('Retry-After', String(answer.retryAfterSeconds))
     return c.json(answer.body, answer.status)
   })
 
@@ -197,6 +236,18 @@ export function oauthApiRoutes(deps: OAuthDeps): Hono<AppEnv> {
   // «Permitir» or «Cancelar». Everything is checked again: the query came
   // through the browser.
   app.post('/oauth/authorize', async (c) => {
+    const user = sessionUser(c)
+    const allowed = deps.decisions.take(user.id, deps.now())
+    if (!allowed.allowed) {
+      c.header('Retry-After', String(allowed.retryAfterSeconds))
+      return c.json<ApiErrorBody>(
+        {
+          error: 'Demasiados intentos seguidos. Espera un momento y vuelve a probar.',
+          code: 'too_many_requests',
+        },
+        429,
+      )
+    }
     const body = await readBody(c, decisionSchema)
     if (!body.ok) return body.response
     const query = body.data.query.startsWith('?') ? body.data.query.slice(1) : body.data.query
@@ -218,13 +269,25 @@ export function oauthApiRoutes(deps: OAuthDeps): Hono<AppEnv> {
         ),
       })
     }
-    const code = await deps.oauth.issueCode({
-      clientId: request.client.clientId,
-      userId: sessionUser(c).id,
-      redirectUri: request.redirectUri,
-      codeChallenge: request.codeChallenge,
-      resource: request.resource,
-    })
+    const sessionHash = c.get('sessionHash')
+    const code =
+      sessionHash === null
+        ? null
+        : await deps.oauth.issueCode({
+            clientId: request.client.clientId,
+            userId: user.id,
+            sessionHash,
+            redirectUri: request.redirectUri,
+            codeChallenge: request.codeChallenge,
+            resource: request.resource,
+          })
+    // The session ended meanwhile (the password changed): no code from it.
+    if (code === null) {
+      return c.json<ApiErrorBody>(
+        { error: 'Necesitas entrar de nuevo.', code: 'unauthorized' },
+        401,
+      )
+    }
     return c.json<AuthorizeDecisionResponse>({
       redirectTo: clientRedirect(request.redirectUri, { code }, request.state, deps.appUrl),
     })

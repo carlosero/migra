@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Router } from 'wouter'
@@ -6,7 +6,7 @@ import { memoryLocation } from 'wouter/memory-location'
 import type { AuthorizeDecisionResponse, OAuthClientResponse } from '../../shared/oauth'
 import { useSession } from '../session'
 import { type Handler, jsonResponse, mockApi } from '../test/fetch'
-import { Connect } from './Connect'
+import { ARM_AFTER_MS, Connect } from './Connect'
 
 const session = useSession.getState()
 const QUERY =
@@ -19,16 +19,26 @@ const CLIENT: OAuthClientResponse = {
 }
 const ASKING = '«Claude» quiere usar los pendientes de «Nuestra mudanza»'
 
-function setup(query: string = QUERY) {
+function setup(query: string = QUERY, armAfterMs = 0) {
   const user = userEvent.setup()
   const location = memoryLocation({ path: `/conectar${query ? `?${query}` : ''}`, record: true })
   render(
     <Router hook={location.hook} searchHook={location.searchHook}>
-      <Connect />
+      <Connect armAfterMs={armAfterMs} />
     </Router>,
   )
   return { user, location }
 }
+
+/** «Permitir», once it can be pressed (see ARM_AFTER_MS; 0 in these tests). */
+async function permitir() {
+  const button = await screen.findByRole('button', { name: 'Permitir' })
+  await waitFor(() => expect(button).toBeEnabled())
+  return button
+}
+
+/** The page in front or not: jsdom starts in «prerender», without focus. */
+const page = { visible: true, focused: true }
 
 /** window.location cannot be spied on in jsdom: it is swapped for one whose assign is a mock. */
 function stubAssign() {
@@ -48,6 +58,12 @@ const decided = (redirectTo: string) => () =>
   jsonResponse({ redirectTo } satisfies AuthorizeDecisionResponse)
 
 beforeEach(() => {
+  page.visible = true
+  page.focused = true
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() =>
+    page.visible ? 'visible' : 'hidden',
+  )
+  vi.spyOn(document, 'hasFocus').mockImplementation(() => page.focused)
   useSession.setState({
     status: 'authenticated',
     user: { id: 'cuenta-de-ana', email: 'ana@example.com', name: 'Ana', householdId: 'hogar-1' },
@@ -57,6 +73,8 @@ beforeEach(() => {
 afterEach(() => {
   useSession.setState(session, true)
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('Conectar', () => {
@@ -108,7 +126,7 @@ describe('Conectar', () => {
       'response_type=code&client_id=cliente-1&redirect_uri=https%3A%2F%2Fclaude.example%2Fcb%3Fx%3D%2525&code_challenge=abc&code_challenge_method=S256&state=a%2541+b%2Bc'
     const api = withClient({ 'POST /api/oauth/authorize': decided(BACK) })
     const { user } = setup(raw)
-    await user.click(await screen.findByRole('button', { name: 'Permitir' }))
+    await user.click(await permitir())
     expect(api.calls.at(-1)).toMatchObject({ body: { approve: true, query: raw } })
     // Decoded once: the redirect_uri the server is asked about is the real one.
     const asked = new URL(String(api.fetchMock.mock.calls[0]?.[0]), 'http://localhost')
@@ -122,8 +140,8 @@ describe('Conectar', () => {
     const assign = stubAssign()
     const api = withClient({ 'POST /api/oauth/authorize': decided(BACK) })
     const user = userEvent.setup()
-    render(<Connect />)
-    await user.click(await screen.findByRole('button', { name: 'Permitir' }))
+    render(<Connect armAfterMs={0} />)
+    await user.click(await permitir())
     expect(api.calls.at(-1)).toMatchObject({ body: { approve: true, query: raw } })
     await waitFor(() => expect(assign).toHaveBeenCalledWith(BACK))
     window.history.replaceState(null, '', '/')
@@ -133,7 +151,7 @@ describe('Conectar', () => {
     const assign = stubAssign()
     const api = withClient({ 'POST /api/oauth/authorize': decided(BACK) })
     const { user } = setup()
-    await user.click(await screen.findByRole('button', { name: 'Permitir' }))
+    await user.click(await permitir())
     expect(api.calls.at(-1)).toMatchObject({
       key: 'POST /api/oauth/authorize',
       body: { approve: true, query: QUERY },
@@ -142,6 +160,82 @@ describe('Conectar', () => {
     // On its way out: nothing else can be pressed.
     expect(screen.getByRole('button', { name: 'Permitir' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+  })
+
+  it('lets «Permitir» be pressed only after a moment with the page in front', async () => {
+    vi.useFakeTimers()
+    withClient()
+    setup(QUERY, ARM_AFTER_MS)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const allow = screen.getByRole('button', { name: 'Permitir' })
+    // A click right after the page appears (or comes back) does nothing.
+    expect(allow).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ARM_AFTER_MS - 1)
+    })
+    expect(allow).toBeDisabled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(allow).toBeEnabled()
+
+    // Another window in front: off at once, and again a moment after coming back.
+    page.focused = false
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    expect(allow).toBeDisabled()
+    page.focused = true
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(allow).toBeDisabled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ARM_AFTER_MS)
+    })
+    expect(allow).toBeEnabled()
+
+    // Another tab: the same.
+    page.visible = false
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(allow).toBeDisabled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ARM_AFTER_MS)
+    })
+    expect(allow).toBeDisabled()
+    page.visible = true
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ARM_AFTER_MS)
+    })
+    expect(allow).toBeEnabled()
+  })
+
+  it('waits for the page to have the focus before counting', async () => {
+    vi.useFakeTimers()
+    page.focused = false
+    withClient()
+    setup(QUERY, ARM_AFTER_MS)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * ARM_AFTER_MS)
+    })
+    const allow = screen.getByRole('button', { name: 'Permitir' })
+    expect(allow).toBeDisabled()
+    page.focused = true
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ARM_AFTER_MS)
+    })
+    expect(allow).toBeEnabled()
   })
 
   it('«Cancelar» sends the refusal and goes back to the app', async () => {
@@ -167,7 +261,7 @@ describe('Conectar', () => {
         }),
     })
     const { user } = setup()
-    await user.click(await screen.findByRole('button', { name: 'Permitir' }))
+    await user.click(await permitir())
     expect(screen.getByRole('button', { name: 'Permitir' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
     answer(jsonResponse({ redirectTo: BACK }))
@@ -200,7 +294,7 @@ describe('Conectar', () => {
           : jsonResponse({ redirectTo: BACK }),
     })
     const { user } = setup()
-    await user.click(await screen.findByRole('button', { name: 'Permitir' }))
+    await user.click(await permitir())
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'La petición caducó. Vuelve a Claude.',
     )
@@ -249,7 +343,7 @@ describe('Conectar', () => {
       'POST /api/oauth/authorize': () => Promise.reject(new TypeError('Failed to fetch')),
     })
     const { user } = setup()
-    await user.click(await screen.findByRole('button', { name: 'Permitir' }))
+    await user.click(await permitir())
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se pudo completar: revisa la conexión y vuelve a intentarlo.',
     )

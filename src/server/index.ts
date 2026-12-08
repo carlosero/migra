@@ -71,6 +71,7 @@ const cleanupTasks: CleanupTask[] = [
   { name: 'los pendientes borrados hace más de 7 días', run: () => tasks.purgeDeleted() },
   { name: 'los códigos de OAuth vencidos', run: () => oauth.deleteExpiredCodes() },
   { name: 'los tokens de OAuth caducados', run: () => oauth.deleteExpiredTokens() },
+  { name: 'las apps de OAuth que nunca se conectaron', run: () => oauth.deleteUnusedClients() },
 ]
 const stopCleanup = scheduleCleanup(cleanupTasks)
 

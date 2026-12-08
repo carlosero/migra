@@ -15,6 +15,16 @@ export interface Sql {
   close(): Promise<void>
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * An id that is not a uuid does not exist: no need to ask Postgres (and some
+ * text, such as a NUL byte, would make the query fail).
+ */
+export function isUuid(value: string): boolean {
+  return UUID.test(value)
+}
+
 type Queryable = Pick<pg.Pool, 'query'> | pg.PoolClient
 
 function wrap(target: Queryable, pool: pg.Pool | null): Sql {

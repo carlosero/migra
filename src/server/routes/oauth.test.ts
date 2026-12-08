@@ -8,7 +8,7 @@ import type {
   ConnectionsResponse,
   OAuthClientResponse,
 } from '../../shared/oauth'
-import { OAuthStore } from '../domain/oauth'
+import { OAuthStore, ROTATED_KEPT, UNUSED_CLIENT_KEPT_MS } from '../domain/oauth'
 import type { Sql } from '../sql'
 import { jsonInit, makeTestApp, type TestApp } from '../test-helpers'
 
@@ -312,6 +312,46 @@ describe('POST /oauth/register', () => {
     test.clock.now += HOUR
     expect((await register(test)).status).toBe(201)
   })
+
+  it('counts registrations sent at once before any of them ends', async () => {
+    const test = await setup()
+    const answers = await Promise.all(Array.from({ length: 15 }, () => register(test)))
+    const statuses = answers.map((res) => res.status).sort()
+    expect(statuses).toEqual([...Array(10).fill(201), ...Array(5).fill(429)])
+    expect(await test.sql.query('SELECT client_id FROM oauth_clients')).toHaveLength(10)
+  })
+
+  it('counts an IPv6 by its /64, and only the registrations that create a client', async () => {
+    const test = await setup()
+    for (let i = 0; i < 5; i++) {
+      expect((await register(test, { redirect_uris: ['ftp://x'] }, '2001:db8:1:2::1')).status).toBe(
+        400,
+      )
+    }
+    for (let i = 1; i <= 10; i++) {
+      expect((await register(test, {}, `2001:db8:1:2::${i}`)).status).toBe(201)
+    }
+    expect((await register(test, {}, '2001:db8:1:2:ffff::1')).status).toBe(429)
+    expect((await register(test, {}, '2001:db8:1:3::1')).status).toBe(201)
+  })
+
+  it('takes 100 registrations an hour from anywhere', async () => {
+    const test = await setup()
+    for (let ip = 1; ip <= 10; ip++) {
+      for (let i = 0; i < 10; i++) {
+        expect((await register(test, {}, `198.51.100.${ip}`)).status).toBe(201)
+      }
+    }
+    const blocked = await register(test, {}, '203.0.113.200')
+    expect(blocked.status).toBe(429)
+    expect(blocked.headers.get('retry-after')).toBe('3600')
+    expect(await blocked.json()).toEqual({
+      error: 'too_many_requests',
+      error_description: 'Demasiados registros ahora mismo. Espera un rato.',
+    })
+    test.clock.now += HOUR
+    expect((await register(test, {}, '203.0.113.200')).status).toBe(201)
+  })
 })
 
 describe('GET /oauth/authorize', () => {
@@ -370,34 +410,59 @@ describe('GET /oauth/authorize', () => {
     }
   })
 
-  it('sends every other error back to the client, with its state and iss', async () => {
+  it('shows a page for every other error too: a link never sends the browser to a registered address', async () => {
     const test = await setup()
     const client = await publicClient(test)
     const { challenge } = pkce()
     const cases: [Record<string, string | null>, string][] = [
-      [{ response_type: null }, 'invalid_request'],
-      [{ response_type: 'token' }, 'unsupported_response_type'],
-      [{ code_challenge: null }, 'invalid_request'],
-      [{ code_challenge_method: null }, 'invalid_request'],
-      [{ code_challenge_method: 'plain' }, 'invalid_request'],
-      [{ code_challenge: 'corto' }, 'invalid_request'],
-      [{ scope: 'mcp admin' }, 'invalid_scope'],
-      [{ resource: `${APP_URL}/api` }, 'invalid_target'],
+      [{ response_type: null }, 'Falta response_type=code.'],
+      [{ response_type: 'token' }, 'Solo se admite response_type=code.'],
+      [{ code_challenge: null }, 'Falta code_challenge: PKCE es obligatorio.'],
+      [{ code_challenge_method: null }, 'code_challenge_method tiene que ser S256.'],
+      [{ code_challenge_method: 'plain' }, 'code_challenge_method tiene que ser S256.'],
+      [{ code_challenge: 'corto' }, 'code_challenge no tiene la forma de un S256.'],
+      [{ scope: 'mcp admin' }, 'El único scope es mcp.'],
+      [{ resource: `${APP_URL}/api` }, `El único resource es ${MCP_URL}.`],
+      [{ state: 'x'.repeat(1001) }, 'El parámetro state no es válido.'],
     ]
-    for (const [changes, error] of cases) {
+    for (const [changes, message] of cases) {
+      const name = JSON.stringify(changes).slice(0, 60)
       const query = authorizeQuery(client.client_id, challenge)
-      for (const [name, value] of Object.entries(changes)) {
-        if (value === null) query.delete(name)
-        else query.set(name, value)
+      for (const [param, value] of Object.entries(changes)) {
+        if (value === null) query.delete(param)
+        else query.set(param, value)
       }
       const res = await test.app.request(`${APP_URL}/oauth/authorize?${query}`)
-      expect(res.status, JSON.stringify(changes)).toBe(302)
-      const location = new URL(res.headers.get('location') ?? '')
-      expect(`${location.origin}${location.pathname}`).toBe(REDIRECT)
-      expect(location.searchParams.get('error'), JSON.stringify(changes)).toBe(error)
-      expect(location.searchParams.get('state')).toBe('estado-123')
-      expect(location.searchParams.get('iss')).toBe(APP_URL)
+      expect(res.status, name).toBe(400)
+      expect(res.headers.get('location'), name).toBeNull()
+      expect(res.headers.get('content-type'), name).toContain('text/html')
+      const html = await res.text()
+      expect(html, name).toContain('No se pudo conectar')
+      expect(html, name).toContain(message)
+      expect(html, name).not.toContain(REDIRECT)
     }
+  })
+
+  it('treats a client_id that is not a uuid as unknown, a NUL included', async () => {
+    const test = await setup()
+    const nul = `${APP_URL}/oauth/authorize?client_id=%00&redirect_uri=${encodeURIComponent(REDIRECT)}`
+    const page = await test.app.request(nul)
+    expect(page.status).toBe(400)
+    expect(await page.text()).toContain('Esta app no está registrada en Migra.')
+
+    const asked = await test.app.request(
+      `${APP_URL}/api/oauth/client?client_id=%00&redirect_uri=${encodeURIComponent(REDIRECT)}`,
+      { headers: { cookie: test.cookie } },
+    )
+    expect(asked.status).toBe(404)
+
+    const refused = await token(test, {
+      grant_type: 'refresh_token',
+      refresh_token: `mor_${'A'.repeat(43)}`,
+      client_id: 'cliente\u0000',
+    })
+    expect(refused.status).toBe(401)
+    expect(((await refused.json()) as OAuthError).error).toBe('invalid_client')
   })
 })
 
@@ -523,6 +588,78 @@ describe('«Conectar»: /api/oauth', () => {
     const url = new URL(((await res.json()) as AuthorizeDecisionResponse).redirectTo)
     expect(url.searchParams.get('desde')).toBe('migra')
     expect(url.searchParams.get('code')).toMatch(/^moc_[A-Za-z0-9_-]{43}$/)
+  })
+
+  it('takes 10 decisions in a row from one account, then one every 6 seconds', async () => {
+    const test = await setup()
+    const client = await publicClient(test)
+    const query = authorizeQuery(client.client_id, pkce().challenge).toString()
+    for (let i = 0; i < 10; i++) {
+      expect((await decide(test, test.cookie, query, i % 2 === 0)).status).toBe(200)
+    }
+    const blocked = await decide(test, test.cookie, query)
+    expect(blocked.status).toBe(429)
+    expect(blocked.headers.get('retry-after')).toBe('6')
+    expect(((await blocked.json()) as ApiErrorBody).code).toBe('too_many_requests')
+
+    const bea = await test.register({ name: 'Bea', email: 'bea@example.com' })
+    expect((await decide(test, bea, query)).status).toBe(200)
+    test.clock.now += 6000
+    expect((await decide(test, test.cookie, query)).status).toBe(200)
+  })
+
+  it('keeps one unused code per app: a new «Permitir» replaces the one before', async () => {
+    const test = await setup()
+    const client = await publicClient(test)
+    const other = await publicClient(test)
+    const first = pkce()
+    const second = pkce()
+    const elsewhere = pkce()
+    const old = await approve(test, test.cookie, client.client_id, first.challenge)
+    const kept = await approve(test, test.cookie, other.client_id, elsewhere.challenge)
+    const fresh = await approve(test, test.cookie, client.client_id, second.challenge)
+    const exchange = (clientId: string, code: string, verifier: string) =>
+      token(test, {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: REDIRECT,
+        code_verifier: verifier,
+        client_id: clientId,
+      })
+
+    const replaced = await exchange(client.client_id, old, first.verifier)
+    expect(replaced.status).toBe(400)
+    expect(((await replaced.json()) as OAuthError).error).toBe('invalid_grant')
+    expect((await exchange(client.client_id, fresh, second.verifier)).status).toBe(200)
+    expect((await exchange(other.client_id, kept, elsewhere.verifier)).status).toBe(200)
+  })
+
+  it('gives no code from a session that ended meanwhile (a password change ends them all)', async () => {
+    const test = await setup()
+    const oauth = new OAuthStore(test.sql, () => test.clock.now)
+    const client = await publicClient(test)
+    const [session] = await test.sql.query<{ token_hash: string; user_id: string }>(
+      'SELECT token_hash, user_id FROM sessions',
+    )
+    if (!session) throw new Error('no session')
+    const issue = (sessionHash: string) =>
+      oauth.issueCode({
+        clientId: client.client_id,
+        userId: session.user_id,
+        sessionHash,
+        redirectUri: REDIRECT,
+        codeChallenge: pkce().challenge,
+        resource: null,
+      })
+    expect(await issue(session.token_hash)).toMatch(/^moc_/)
+    expect(await issue('otra-sesion')).toBeNull()
+
+    await test.sql.query('UPDATE users SET password_hash = $2 WHERE id = $1', [
+      session.user_id,
+      `$2b$04$${'x'.repeat(53)}`,
+    ])
+    expect(await issue(session.token_hash)).toBeNull()
+    expect(await test.sql.query('SELECT code_hash FROM oauth_codes')).toEqual([])
   })
 })
 
@@ -681,6 +818,63 @@ describe('POST /oauth/token', () => {
     expect((await mcp(test, bearer(next.access_token))).status).toBe(401)
     expect((await refresh(test, client.client_id, next.refresh_token)).status).toBe(400)
     expect(await connections(test, test.cookie)).toEqual([])
+  })
+
+  it('takes 5 refreshes of one grant in a row, then one a minute', async () => {
+    const test = await setup()
+    const { client, tokens } = await connectClient(test, test.cookie)
+    let current = tokens.refresh_token
+    for (let i = 0; i < 5; i++) {
+      const res = await refresh(test, client.client_id, current)
+      expect(res.status).toBe(200)
+      current = ((await res.json()) as TokenBody).refresh_token
+    }
+    const blocked = await refresh(test, client.client_id, current)
+    expect(blocked.status).toBe(429)
+    expect(blocked.headers.get('retry-after')).toBe('60')
+    expect(blocked.headers.get('cache-control')).toBe('no-store')
+    expect(((await blocked.json()) as OAuthError).error).toBe('too_many_requests')
+
+    // Another app of the account has its own; tokens that do not exist never count.
+    const other = await connectClient(test, test.cookie)
+    expect((await refresh(test, other.client.client_id, other.tokens.refresh_token)).status).toBe(
+      200,
+    )
+    for (let i = 0; i < 10; i++) {
+      const invented = await refresh(test, client.client_id, `mor_${'B'.repeat(43)}`)
+      expect(invented.status).toBe(400)
+    }
+    // The refused token was not used: a minute later it works.
+    test.clock.now += 60_000
+    expect((await refresh(test, client.client_id, current)).status).toBe(200)
+  })
+
+  it('keeps the first rotated refresh token and the latest ones, not one per hour', async () => {
+    const test = await setup()
+    const connectedAt = new Date(test.clock.now).toISOString()
+    const { client, tokens } = await connectClient(test, test.cookie)
+    const used: string[] = []
+    let current = tokens.refresh_token
+    for (let i = 0; i < 15; i++) {
+      test.clock.now += HOUR
+      const res = await refresh(test, client.client_id, current)
+      expect(res.status).toBe(200)
+      used.push(current)
+      current = ((await res.json()) as TokenBody).refresh_token
+    }
+    const [rotated] = await test.sql.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM oauth_tokens WHERE kind = 'refresh' AND rotated_at IS NOT NULL",
+    )
+    expect(rotated?.n).toBe(ROTATED_KEPT)
+    // «Desde el…» still counts from the connection.
+    expect((await connections(test, test.cookie))[0]?.connectedAt).toBe(connectedAt)
+
+    // One that went is just unknown; the first and the latest still give a theft away.
+    expect((await refresh(test, client.client_id, used[3] ?? '')).status).toBe(400)
+    expect(await connections(test, test.cookie)).toHaveLength(1)
+    expect((await refresh(test, client.client_id, used[0] ?? '')).status).toBe(400)
+    expect(await connections(test, test.cookie)).toEqual([])
+    expect((await refresh(test, client.client_id, current)).status).toBe(400)
   })
 
   it('refuses a refresh token of another client, or an expired one', async () => {
@@ -1043,15 +1237,30 @@ describe('locks against a revocation that runs at the same time', () => {
   }
   const index = (log: string[], pattern: RegExp) => log.findIndex((line) => pattern.test(line))
 
-  it('takes the account before the code or the token, and disconnect takes it for update', async () => {
+  it('takes the account before any code or token, for «Permitir», exchanges, refreshes and disconnects', async () => {
     const test = await setup()
     const { sql, log } = recording(test.sql)
     const oauth = new OAuthStore(sql, () => test.clock.now)
     const client = await publicClient(test)
     const { verifier, challenge } = pkce()
-    const code = await approve(test, test.cookie, client.client_id, challenge)
-    const [user] = await test.sql.query<{ id: string }>('SELECT id FROM users')
-    const userId = user?.id ?? ''
+    const [session] = await test.sql.query<{ token_hash: string; user_id: string }>(
+      'SELECT token_hash, user_id FROM sessions',
+    )
+    const userId = session?.user_id ?? ''
+    const code = await oauth.issueCode({
+      clientId: client.client_id,
+      userId,
+      sessionHash: session?.token_hash ?? '',
+      redirectUri: REDIRECT,
+      codeChallenge: challenge,
+      resource: null,
+    })
+    if (code === null) throw new Error('no code')
+    const lock = /FROM users WHERE id = \$1 FOR NO KEY UPDATE/
+    expect(index(log, lock)).toBe(0)
+    expect(index(log, lock)).toBeLessThan(index(log, /INSERT INTO oauth_codes/))
+
+    log.length = 0
 
     const exchanged = await oauth.exchangeCode({
       code,
@@ -1060,9 +1269,9 @@ describe('locks against a revocation that runs at the same time', () => {
       codeVerifier: verifier,
     })
     if (!exchanged.ok) throw new Error('exchange failed')
-    const share = index(log, /FROM users WHERE id = \$1 FOR SHARE/)
-    expect(share).toBeGreaterThanOrEqual(0)
-    expect(share).toBeLessThan(index(log, /FROM oauth_codes .* FOR UPDATE/))
+    const exchangeLock = index(log, lock)
+    expect(exchangeLock).toBeGreaterThanOrEqual(0)
+    expect(exchangeLock).toBeLessThan(index(log, /FROM oauth_codes .* FOR UPDATE/))
 
     log.length = 0
     expect(
@@ -1073,16 +1282,15 @@ describe('locks against a revocation that runs at the same time', () => {
         })
       ).ok,
     ).toBe(true)
-    const shareAgain = index(log, /FROM users WHERE id = \$1 FOR SHARE/)
-    expect(shareAgain).toBeGreaterThanOrEqual(0)
-    expect(shareAgain).toBeLessThan(index(log, /FROM oauth_tokens .* FOR UPDATE/))
-    expect(shareAgain).toBeLessThan(index(log, /INSERT INTO oauth_tokens/))
+    const refreshLock = index(log, lock)
+    expect(refreshLock).toBeGreaterThanOrEqual(0)
+    expect(refreshLock).toBeLessThan(index(log, /FROM oauth_tokens .* FOR UPDATE/))
+    expect(refreshLock).toBeLessThan(index(log, /INSERT INTO oauth_tokens/))
 
     log.length = 0
     expect(await oauth.disconnect(userId, client.client_id)).toBe(true)
-    const exclusive = index(log, /FROM users WHERE id = \$1 FOR UPDATE/)
-    expect(exclusive).toBe(0)
-    expect(exclusive).toBeLessThan(index(log, /UPDATE oauth_tokens SET revoked_at/))
+    expect(index(log, lock)).toBe(0)
+    expect(index(log, lock)).toBeLessThan(index(log, /UPDATE oauth_tokens SET revoked_at/))
   })
 })
 
@@ -1106,5 +1314,33 @@ describe('cleanup', () => {
     expect(await oauth.deleteExpiredCodes()).toBe(2)
     test.clock.now += 90 * DAY
     expect(await oauth.deleteExpiredTokens()).toBe(1)
+  })
+
+  it('removes the clients that never got «Permitir», a week after they registered', async () => {
+    const test = await setup()
+    const oauth = new OAuthStore(test.sql, () => test.clock.now)
+    const unused = await publicClient(test)
+    const cancelled = await publicClient(test)
+    const { client: connected } = await connectClient(test, test.cookie)
+    const approved = await publicClient(test)
+    await approve(test, test.cookie, approved.client_id, pkce().challenge)
+    const query = authorizeQuery(cancelled.client_id, pkce().challenge).toString()
+    expect((await decide(test, test.cookie, query, false)).status).toBe(200)
+
+    test.clock.now += UNUSED_CLIENT_KEPT_MS
+    expect(await oauth.deleteUnusedClients()).toBe(0)
+    test.clock.now += 1
+    expect(await oauth.deleteUnusedClients()).toBe(2)
+    expect(await oauth.findClient(unused.client_id)).toBeNull()
+    expect(await oauth.findClient(cancelled.client_id)).toBeNull()
+
+    // One that got «Permitir» stays, also once its codes and tokens are gone:
+    // Claude comes back with its client_id when it has to ask again.
+    test.clock.now += 100 * DAY
+    await oauth.deleteExpiredCodes()
+    await oauth.deleteExpiredTokens()
+    expect(await oauth.deleteUnusedClients()).toBe(0)
+    expect(await oauth.findClient(connected.client_id)).not.toBeNull()
+    expect(await oauth.findClient(approved.client_id)).not.toBeNull()
   })
 })

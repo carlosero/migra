@@ -7,6 +7,7 @@ import { hashPassword, prepareDummyHash } from './auth'
 import { loadConfig, missingDatabaseMessage } from './config'
 import { ensureDevAccounts } from './devAccounts'
 import { Accounts } from './domain/accounts'
+import { OAuthStore } from './domain/oauth'
 import { Tasks } from './domain/tasks'
 import { describeError } from './errors'
 import { type CleanupTask, scheduleCleanup } from './maintenance'
@@ -64,9 +65,12 @@ if (config.production && !config.appUrlSet) {
 
 // What is no longer useful goes now and once a day.
 const tasks = new Tasks(sql)
+const oauth = new OAuthStore(sql)
 const cleanupTasks: CleanupTask[] = [
   { name: 'las sesiones caducadas', run: () => accounts.deleteExpiredSessions() },
   { name: 'los pendientes borrados hace más de 7 días', run: () => tasks.purgeDeleted() },
+  { name: 'los códigos de OAuth vencidos', run: () => oauth.deleteExpiredCodes() },
+  { name: 'los tokens de OAuth caducados', run: () => oauth.deleteExpiredTokens() },
 ]
 const stopCleanup = scheduleCleanup(cleanupTasks)
 

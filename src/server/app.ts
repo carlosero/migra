@@ -8,6 +8,7 @@ import type { ServerConfig } from './config'
 import { Accounts } from './domain/accounts'
 import { Households } from './domain/households'
 import { Invites } from './domain/invites'
+import { OAuthStore } from './domain/oauth'
 import { Tasks } from './domain/tasks'
 import { PersonalTokens } from './domain/tokens'
 import { describeError } from './errors'
@@ -16,8 +17,10 @@ import { type AuthLimiters, defaultAuthLimiters } from './limits'
 import { mcpRoutes } from './mcp/http'
 import { MCP_RATE_LIMIT, TokenBuckets } from './mcp/rateLimit'
 import { type AppEnv, type AuthDeps, authRoutes, loadSession, requireSession } from './routes/auth'
+import { connectionRoutes } from './routes/connections'
 import { householdRoutes } from './routes/household'
 import { inviteRoutes } from './routes/invites'
+import { type OAuthDeps, oauthApiRoutes, oauthRoutes } from './routes/oauth'
 import { taskRoutes } from './routes/tasks'
 import { tokenRoutes } from './routes/tokens'
 import { csrfGuard, ROBOTS_TXT, securityHeaders } from './security'
@@ -45,12 +48,20 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const tasks = new Tasks(sql, now)
   const invites = new Invites(sql, now)
   const tokens = new PersonalTokens(sql, now)
+  const oauth = new OAuthStore(sql, now)
   const authDeps: AuthDeps = {
     accounts,
     limiters: deps.limiters ?? defaultAuthLimiters(),
     signupOpen: config.signupOpen,
     secureCookies: config.production,
     bcryptCost: deps.bcryptCost ?? BCRYPT_COST,
+    now,
+  }
+  const oauthDeps: OAuthDeps = {
+    oauth,
+    households,
+    appUrl: config.appUrl,
+    registerByIp: authDeps.limiters.oauthRegisterByIp,
     now,
   }
 
@@ -84,6 +95,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }),
   )
   app.use('/api/*', csrfGuard())
+  app.use(
+    '/oauth/*',
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) =>
+        c.json(
+          { error: 'invalid_request', error_description: 'El contenido es demasiado grande.' },
+          413,
+        ),
+    }),
+  )
 
   app.get('/robots.txt', (c) => c.text(ROBOTS_TXT))
 
@@ -114,6 +136,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api', householdRoutes({ accounts, households }))
   app.route('/api', taskRoutes({ tasks }))
   app.route('/api', tokenRoutes(tokens))
+  app.route('/api', connectionRoutes(oauth))
+  app.route('/api', oauthApiRoutes(oauthDeps))
 
   app.all('/api/*', (c) =>
     c.json<ApiErrorBody>({ error: 'No encontrado.', code: 'not_found' }, 404),
@@ -127,11 +151,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       households,
       tasks,
       tokens,
+      oauth,
       limiter: deps.mcpLimiter ?? new TokenBuckets(MCP_RATE_LIMIT),
       now,
       maxBodyBytes: MAX_BODY_BYTES,
     }),
   )
+
+  // OAuth 2.1 for connecting Claude: discovery, registration, authorize, token.
+  app.route('/', oauthRoutes(oauthDeps))
 
   if (config.clientDir) mountClient(app, config.clientDir)
 

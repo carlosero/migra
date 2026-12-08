@@ -143,6 +143,8 @@ export interface AuthLimiters {
    * for 15 minutes (to see an invitation, join or sign up with one).
    */
   invitesByIp: RateLimiter
+  /** OAuth clients registered from one IP: 10 in an hour block it for an hour. */
+  oauthRegisterByIp: RateLimiter
 }
 
 export function defaultAuthLimiters(): AuthLimiters {
@@ -151,5 +153,6 @@ export function defaultAuthLimiters(): AuthLimiters {
     loginByAccount: new RateLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
     signupByIp: new RateLimiter({ max: 5, windowMs: 60 * MINUTE, blockMs: 60 * MINUTE }),
     invitesByIp: new RateLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
+    oauthRegisterByIp: new RateLimiter({ max: 10, windowMs: 60 * MINUTE, blockMs: 60 * MINUTE }),
   }
 }

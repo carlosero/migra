@@ -7,6 +7,7 @@ import { type Context, Hono } from 'hono'
 import type { ApiErrorBody } from '../../shared/api'
 import type { SessionUser } from '../domain/accounts'
 import type { Households } from '../domain/households'
+import type { OAuthStore } from '../domain/oauth'
 import type { Tasks } from '../domain/tasks'
 import type { PersonalTokens } from '../domain/tokens'
 import { describeError } from '../errors'
@@ -20,6 +21,7 @@ export interface McpDeps {
   households: Households
   tasks: Tasks
   tokens: PersonalTokens
+  oauth: OAuthStore
   limiter: TokenBuckets
   now: () => number
   /** Largest body read, in bytes. */

@@ -93,6 +93,15 @@ function toHousehold(row: HouseholdRow): Household {
 export class Households {
   constructor(private readonly sql: Sql) {}
 
+  /** The household's name, or null if it is gone. */
+  async name(householdId: string): Promise<string | null> {
+    const [row] = await this.sql.query<{ name: string }>(
+      'SELECT name FROM households WHERE id = $1',
+      [householdId],
+    )
+    return row?.name ?? null
+  }
+
   /** The revision alone, for a cheap «has anything changed?». Null if it does not exist. */
   async revision(householdId: string): Promise<number | null> {
     const [row] = await this.sql.query<{ revision: string }>(

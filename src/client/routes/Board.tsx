@@ -12,6 +12,7 @@ import { countdown, todayIn } from '../../shared/dates'
 import { labelKey } from '../../shared/labels'
 import type { Task } from '../../shared/task'
 import { type TopicId, topicLabel } from '../../shared/topics'
+import { usePwa } from '../pwa/state'
 import { useSession } from '../session'
 import { type ListView, savedView, saveView } from '../storage'
 import { AddForm } from '../tasks/AddForm'
@@ -272,6 +273,7 @@ export function Board() {
 
   const status = useTasks((s) => s.status)
   const tasks = useTasks((s) => s.tasks)
+  const updateReady = usePwa((s) => s.updateReady)
   const hasCopy = useTasks((s) => s.base !== null)
   const timeZone = useTasks((s) => s.base?.household.timezone ?? 'UTC')
   const moveDate = useTasks((s) => s.base?.household.moveDate ?? null)
@@ -662,6 +664,19 @@ export function Board() {
           ]}
         />
       </header>
+      {updateReady ? (
+        <p className={styles.notice}>
+          <span className={`${styles.noticeDot} ${styles.noticeNew}`} aria-hidden="true" />
+          Nueva versión
+          <button
+            type="button"
+            className={styles.noticeAction}
+            onClick={() => void usePwa.getState().applyUpdate()}
+          >
+            Actualizar
+          </button>
+        </p>
+      ) : null}
       {tasks.length > 0 ? <Progress done={doneCount} total={tasks.length} /> : null}
       <AddForm onAdd={add} />
       {tasks.length > 0 ? toolbar : null}

@@ -6,6 +6,7 @@ import { memoryLocation } from 'wouter/memory-location'
 import type { SessionUserInfo } from '../../shared/api'
 import type { ConnectionInfo } from '../../shared/oauth'
 import type { PersonalTokenInfo } from '../../shared/tokens'
+import { usePwa } from '../pwa/state'
 import { useSession } from '../session'
 import { rememberedAccount } from '../storage'
 import { useTasks } from '../tasks/store'
@@ -365,15 +366,66 @@ async function createToken(user: ReturnType<typeof userEvent.setup>, name: strin
   return form
 }
 
+describe('Ajustes › Instalar la app', () => {
+  const initial = usePwa.getState()
+  afterEach(() => usePwa.setState(initial, true))
+
+  /** What Chrome sends when it can install the app, answered as the person will. */
+  function offer(outcome: 'accepted' | 'dismissed') {
+    const prompt = vi.fn(async () => {})
+    const event = Object.assign(new Event('beforeinstallprompt'), {
+      prompt,
+      userChoice: Promise.resolve({ outcome }),
+    })
+    return { event, prompt }
+  }
+
+  it('gives the steps when the browser offers nothing', () => {
+    setup()
+    const section = screen.getByRole('region', { name: 'Instalar la app' })
+    expect(within(section).queryByRole('button', { name: 'Instalar' })).not.toBeInTheDocument()
+    expect(
+      within(within(section).getByRole('list', { name: 'Cómo instalarla' }))
+        .getAllByRole('listitem')
+        .map((step) => step.textContent),
+    ).toEqual([
+      'En el ordenador, con Chrome: menú ⋮ → Enviar, guardar y compartir → Instalar página como app.',
+      'En Android, con Chrome: menú ⋮ → Instalar app.',
+      'En iPhone, con Safari: Compartir → Añadir a pantalla de inicio.',
+    ])
+  })
+
+  it('opens the browser’s own dialog when it offers one', async () => {
+    const { event, prompt } = offer('accepted')
+    usePwa.setState({ installOffer: event })
+    const { user } = setup()
+    const section = screen.getByRole('region', { name: 'Instalar la app' })
+    expect(within(section).queryByRole('list')).not.toBeInTheDocument()
+    await user.click(within(section).getByRole('button', { name: 'Instalar' }))
+    expect(prompt).toHaveBeenCalledOnce()
+    // An offer opens the dialog once: the steps come back.
+    expect(await within(section).findByRole('list', { name: 'Cómo instalarla' })).toBeVisible()
+  })
+
+  it('says so inside the installed app', () => {
+    usePwa.setState({ installed: true })
+    setup()
+    const section = screen.getByRole('region', { name: 'Instalar la app' })
+    expect(within(section).getByText('Ya la tienes instalada.')).toBeVisible()
+    expect(within(section).queryByRole('list')).not.toBeInTheDocument()
+  })
+})
+
 const MCP = `${window.location.origin}/mcp`
 
 describe('Ajustes › Conectar con Claude', () => {
-  it('comes after «La mudanza», before the apps and the tokens', () => {
+  it('comes after installing the app, before the apps and the tokens', () => {
     setup()
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Tu cuenta',
       'Hogar',
       'La mudanza',
+      'Instalar la app',
       'Conectar con Claude',
       'Apps conectadas',
       'Tokens personales',

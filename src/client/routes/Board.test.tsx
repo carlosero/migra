@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionUserInfo } from '../../shared/api'
 import { shortDay } from '../../shared/dates'
 import type { Task } from '../../shared/task'
+import { usePwa } from '../pwa/state'
 import { useSession } from '../session'
 import { useTasks } from '../tasks/store'
 import { type Handler, mockApi } from '../test/fetch'
@@ -254,6 +255,25 @@ describe('the header', () => {
     renderWithMove('2026-12-06')
     await screen.findByRole('checkbox', { name: '#1 Vender el carro' })
     expect(screen.queryByText(/Falta|Es hoy/)).not.toBeInTheDocument()
+  })
+})
+
+describe('a new version', () => {
+  const initial = usePwa.getState()
+  afterEach(() => usePwa.setState(initial, true))
+
+  it('says so under the header and puts it in when asked, not before', async () => {
+    const applyUpdate = vi.fn(async () => {})
+    usePwa.setState({ updateReady: false, applyUpdate })
+    renderBoard([makeTask(1, 'Vender el carro')])
+    await screen.findByRole('checkbox', { name: '#1 Vender el carro' })
+    expect(screen.queryByText('Nueva versión')).not.toBeInTheDocument()
+
+    act(() => usePwa.setState({ updateReady: true }))
+    expect(screen.getByText('Nueva versión')).toBeVisible()
+    expect(applyUpdate).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }))
+    expect(applyUpdate).toHaveBeenCalledOnce()
   })
 })
 

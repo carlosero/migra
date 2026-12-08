@@ -190,7 +190,7 @@ En los ejemplos, hoy es el lunes 2026-12-07.
 - **Tu cuenta:** correo, nombre (se puede cambiar) y «Salir».
 - **Hogar:** nombre (se puede cambiar), quiénes están, enlace de invitación («Copiar», «Compartir» y «Cambiar el enlace») y zona horaria.
 - **La mudanza:** fecha (con «Quitar») y «Sobre la mudanza».
-- **Instalar la app:** botón «Instalar» si el navegador ofrece la instalación; si no, los pasos (Chrome: menú ⋮ → Enviar, guardar y compartir → Instalar página como app; iPhone: Safari → Compartir → Añadir a pantalla de inicio).
+- **Instalar la app:** botón «Instalar» si el navegador ofrece la instalación; si no, los pasos (Chrome en el ordenador: menú ⋮ → Enviar, guardar y compartir → Instalar página como app; Chrome en Android: menú ⋮ → Instalar app; iPhone: Safari → Compartir → Añadir a pantalla de inicio). Dentro de la app instalada, dice que ya está instalada.
 - **Conectar con Claude:** la dirección del servidor MCP, `https://migra.carlosero.dev/mcp`, con «Copiar», el nombre sugerido del conector («migra») y los pasos: en Claude (web, escritorio o teléfono) → Ajustes → Conectores → Añadir conector personalizado → nombre «migra» y la dirección → Conectar → «Permitir» en migra. Cada persona conecta su cuenta.
 - **Apps conectadas:** las que aprobaste (nombre, desde cuándo, último uso), cada una con «Desconectar».
 - **Tokens personales** (para Claude Code u otras herramientas que dejan poner una cabecera): crear uno con un nombre (se muestra una sola vez, junto al comando listo para copiar), lista con el último uso y «Revocar».

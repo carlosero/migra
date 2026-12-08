@@ -5,6 +5,7 @@ import { AccountSection } from '../settings/Account'
 import { ConnectClaude } from '../settings/ConnectClaude'
 import { ConnectedApps } from '../settings/ConnectedApps'
 import { HouseholdSection } from '../settings/Household'
+import { InstallApp } from '../settings/InstallApp'
 import { MoveSection } from '../settings/Move'
 import { PersonalTokens } from '../settings/PersonalTokens'
 import { useTasks } from '../tasks/store'
@@ -18,7 +19,7 @@ function scrollToHash() {
   if (section) document.getElementById(section)?.scrollIntoView?.({ block: 'start' })
 }
 
-/** «Ajustes»: your account, the household, the move and how Claude gets in. */
+/** «Ajustes»: your account, the household, the move, installing the app and how Claude gets in. */
 export function Settings() {
   useDocumentTitle('Ajustes')
   const account = useSession((s) => s.user?.id ?? null)
@@ -51,6 +52,7 @@ export function Settings() {
       <AccountSection />
       <HouseholdSection />
       <MoveSection />
+      <InstallApp />
       <ConnectClaude />
       <ConnectedApps />
       <PersonalTokens />

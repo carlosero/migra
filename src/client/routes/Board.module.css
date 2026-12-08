@@ -22,6 +22,50 @@
   letter-spacing: -0.025em;
 }
 
+/* «Nueva versión · Actualizar»: under the header, when there is something to say. */
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 12px 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.noticeDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--star);
+}
+
+.noticeNew {
+  background: var(--accent);
+}
+
+.noticeAction {
+  /* A whole tap target, without making the notice taller. */
+  margin: -12px -6px -12px auto;
+  min-height: var(--tap);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.noticeAction:hover {
+  background: var(--surface);
+}
+
 /* «Faltan 84 días» */
 .countdown {
   padding: 5px 10px;

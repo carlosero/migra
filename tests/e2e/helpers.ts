@@ -6,7 +6,9 @@ export const RUN = Date.now().toString(36)
 /** The password of every account the tests create (test-only). */
 export const PASSWORD = 'una-clave-de-pruebas'
 
-let addresses = 0
+// A random start: runs one after another, or at the same time against the
+// same server (E2E_BASE_URL), never share an address and its limits.
+let addresses = Math.floor(Math.random() * 60_000)
 let accounts = 0
 
 /**

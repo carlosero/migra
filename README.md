@@ -25,6 +25,20 @@ docker build -t migra:local .
 docker run --rm -p 3201:3000 -e DATABASE_URL=postgres://migra:migra@host.docker.internal:5435/migra migra:local
 ```
 
+Para pasarle las pruebas de punta a punta a esa imagen: con `E2E_BASE_URL`, Playwright no arranca ningún servidor ni vacía la base, así que cada pasada empieza con la base `migra_e2e` vacía y un contenedor recién arrancado (los límites por IP viven en su memoria). `APP_URL` es la dirección de las pruebas: de ella salen el emisor de OAuth y el host al que atiende el MCP.
+
+```bash
+npm run e2e:reset   # vacía la base migra_e2e en el Postgres de compose.yaml
+docker build -t migra:local .
+docker run -d --rm --name migra-e2e -p 3201:3000 \
+  -e DATABASE_URL=postgres://migra:migra@host.docker.internal:5435/migra_e2e \
+  -e APP_URL=http://localhost:3201 \
+  migra:local
+until curl -sf http://localhost:3201/api/health > /dev/null; do sleep 1; done
+E2E_BASE_URL=http://localhost:3201 npm run e2e
+docker stop migra-e2e
+```
+
 ## Recetas en la base
 
 migra no envía correos ni tiene, en la v1, «salir del hogar» ni «quitar a alguien». Esas cosas las hace el dueño desde la base. En Coolify, abre la terminal de `migra-db` y entra con:
@@ -83,7 +97,7 @@ Las pruebas (`npm run check`) no necesitan Docker: usan PGlite, un Postgres en W
 | `npm run check` | tipos + lint + pruebas; obligatorio antes de cada commit |
 | `npm test` | pruebas con Vitest |
 | `npm run e2e` | Playwright contra el build de producción local (o contra `E2E_BASE_URL`) |
-| `npm run e2e:reset` | borra y vuelve a crear la base `migra_e2e` (antes de probar contra `E2E_BASE_URL`) |
+| `npm run e2e:reset` | vacía la base `migra_e2e` (`npm run e2e` lo hace solo; a mano, para probar la imagen Docker) |
 | `npm run build` | compila cliente y servidor en `dist/` |
 | `npm start` | sirve `dist/` en http://localhost:3001 |
 | `npm run format` | formatea con Biome |

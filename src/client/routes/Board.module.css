@@ -22,6 +22,16 @@
   letter-spacing: -0.025em;
 }
 
+/* «Faltan 84 días» */
+.countdown {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
 /* An empty household */
 
 .empty {

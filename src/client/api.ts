@@ -1,6 +1,7 @@
 import type {
   ApiErrorBody,
   ApiErrorCode,
+  HouseholdResponse,
   InviteCodeResponse,
   InviteInfo,
   JoinResponse,
@@ -9,7 +10,7 @@ import type {
   SessionInfo,
   UpdateMeResponse,
 } from '../shared/api'
-import type { HouseholdSnapshot } from '../shared/household'
+import type { HouseholdPatchInput, HouseholdSnapshot } from '../shared/household'
 import type {
   AddTasksResponse,
   NewTaskInput,
@@ -136,6 +137,8 @@ export const householdApi = {
     if (!res.ok) throw await failure(res, '/household')
     return (await res.json()) as HouseholdSnapshot
   },
+  /** Name, time zone, date of the move or «Sobre la mudanza»: only what changes. */
+  update: (patch: HouseholdPatchInput) => request<HouseholdResponse>('PATCH', '/household', patch),
   /** A new name for the account: how the household sees you. */
   updateMe: (name: string) => request<UpdateMeResponse>('PATCH', '/me', { name }),
   /** The code of the invitation link. */

@@ -1,4 +1,9 @@
-import { type HouseholdSnapshot, householdTag } from '../../shared/household'
+import {
+  type Household,
+  type HouseholdSnapshot,
+  householdPatchSchema,
+  householdTag,
+} from '../../shared/household'
 import { cleanLabels } from '../../shared/labels'
 import type { NewTaskInput, Task, TaskPatchInput } from '../../shared/task'
 import { titleKey } from '../../shared/text'
@@ -52,7 +57,7 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
       moveDate: null,
       context: '',
       timezone: 'UTC',
-    },
+    } as Household,
     members: [{ id: 'cuenta-de-ana', name: 'Ana' }],
     inviteCode: 'invitacion-0001x',
   }
@@ -74,6 +79,22 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
         return new Response(null, { status: 304, headers: { etag: tag } })
       }
       return jsonResponse(snapshot(), 200, { etag: tag })
+    },
+    'PATCH /api/household': (init) => {
+      const parsed = householdPatchSchema.safeParse(body(init))
+      if (!parsed.success) {
+        const error = parsed.error.issues[0]?.message ?? 'No vale.'
+        return jsonResponse({ error, code: 'bad_request', details: [error] }, 400)
+      }
+      const next = { ...state.household }
+      for (const [key, value] of Object.entries(parsed.data)) {
+        if (value !== undefined) Object.assign(next, { [key]: value })
+      }
+      if (JSON.stringify(next) !== JSON.stringify(state.household)) {
+        state.household = next
+        state.revision++
+      }
+      return jsonResponse({ revision: state.revision, household: state.household })
     },
     'GET /api/household/invite': () => jsonResponse({ code: state.inviteCode }),
     'POST /api/household/invite': () => {

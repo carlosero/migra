@@ -7,6 +7,7 @@ import { useTasks } from '../tasks/store'
 import { Button } from '../ui/Button'
 import { showToast } from '../ui/toast'
 import { settingsErrorMessage } from './Account'
+import { HouseholdNameForm, TimeZoneForm } from './HouseholdFields'
 
 /** «Ana (tú) · Luis»: in order of arrival. */
 export function membersLine(members: readonly { id: string; name: string }[], me: string): string {
@@ -142,11 +143,11 @@ function InviteLink({ householdName }: { householdName: string }) {
   )
 }
 
-/** «Hogar»: who is in it and the link to invite someone. */
+/** «Hogar»: its name, who is in it, the link to invite someone and its time zone. */
 export function HouseholdSection() {
   const user = useSession((s) => s.user)
   const members = useTasks((s) => s.base?.members ?? null)
-  const householdName = useTasks((s) => s.base?.household.name ?? '')
+  const household = useTasks((s) => s.base?.household ?? null)
   if (!user) return null
   return (
     <section id="hogar" className={styles.group} aria-labelledby="ajustes-hogar">
@@ -154,11 +155,13 @@ export function HouseholdSection() {
         Hogar
       </h2>
       <div className={styles.card}>
-        <div className={`${styles.line} ${styles.column}`}>
+        {household ? <HouseholdNameForm current={household.name} /> : null}
+        <div className={`${styles.line} ${styles.column} ${household ? styles.divided : ''}`}>
           <span className={styles.label}>Quiénes están</span>
           <span>{members ? membersLine(members, user.id) : 'Cargando…'}</span>
         </div>
-        <InviteLink householdName={householdName} />
+        <InviteLink householdName={household?.name ?? ''} />
+        {household ? <TimeZoneForm current={household.timezone} /> : null}
       </div>
     </section>
   )

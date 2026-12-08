@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Router } from 'wouter'
@@ -236,5 +236,90 @@ describe('Ajustes › Hogar', () => {
       window.history.replaceState(null, '', before)
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
     }
+  })
+})
+
+describe('Ajustes › La mudanza', () => {
+  beforeEach(() => {
+    // Monday 7 December 2026 (only the date: timers stay real).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T12:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const section = () => screen.getByRole('region', { name: 'La mudanza' })
+
+  it('saves the date, says how long is left, and «Quitar» takes it away', async () => {
+    const { user, server } = setup()
+    const date = await within(section()).findByLabelText('Fecha')
+    expect(date).toHaveAccessibleDescription('Sin fecha. Con ella, la lista cuenta los días.')
+    fireEvent.change(date, { target: { value: '2027-03-01' } })
+    expect(date).toHaveAccessibleDescription('lun 1 mar 2027 · faltan 84 días')
+    await user.click(within(section()).getByRole('button', { name: 'Guardar la fecha' }))
+    expect(await screen.findByText('Fecha guardada')).toBeInTheDocument()
+    expect(server.state.household.moveDate).toBe('2027-03-01')
+
+    await user.click(await within(section()).findByRole('button', { name: 'Quitar la fecha' }))
+    expect(await screen.findByText('Fecha quitada')).toBeInTheDocument()
+    expect(server.state.household.moveDate).toBeNull()
+    expect(date).toHaveValue('')
+  })
+
+  it('keeps «Sobre la mudanza», and counts what is written', async () => {
+    const { user, server } = setup()
+    const context = await within(section()).findByLabelText('Sobre la mudanza')
+    expect(context).toHaveAccessibleDescription('0 de 4000')
+    await user.type(context, '  De acá para allá, con los perros. ')
+    expect(context).toHaveAccessibleDescription('33 de 4000')
+    await user.click(within(section()).getByRole('button', { name: 'Guardar «Sobre la mudanza»' }))
+    expect(await screen.findByText('Guardado')).toBeInTheDocument()
+    expect(server.state.household.context).toBe('De acá para allá, con los perros.')
+  })
+
+  it('keeps what was written when there is no connection', async () => {
+    const { user } = setup({ 'PATCH /api/household': offline })
+    const context = await within(section()).findByLabelText('Sobre la mudanza')
+    await user.type(context, 'Vamos los dos')
+    await user.click(within(section()).getByRole('button', { name: 'Guardar «Sobre la mudanza»' }))
+    expect(await within(section()).findByText(/Sin conexión: no se guardó/)).toBeInTheDocument()
+    expect(context).toHaveValue('Vamos los dos')
+  })
+})
+
+describe('Ajustes › Hogar: nombre y zona horaria', () => {
+  it('renames the household for everyone in it', async () => {
+    const { user, household, server } = setup()
+    const name = await within(household).findByLabelText('Nombre del hogar')
+    expect(name).toHaveValue('Nuestra mudanza')
+    await user.clear(name)
+    await user.type(name, '  De acá   a allá {Enter}')
+    expect(await screen.findByText('Nombre del hogar guardado')).toBeInTheDocument()
+    expect(server.state.household.name).toBe('De acá a allá')
+    expect(name).toHaveValue('De acá a allá')
+  })
+
+  it('does not send an empty name', async () => {
+    const { user, household, calls } = setup()
+    const name = await within(household).findByLabelText('Nombre del hogar')
+    await user.clear(name)
+    await user.click(within(household).getByRole('button', { name: 'Guardar el nombre del hogar' }))
+    expect(name).toHaveAccessibleDescription('Escribe un nombre para el hogar.')
+    expect(calls.map((call) => call.key)).not.toContain('PATCH /api/household')
+  })
+
+  it('changes the time zone where «Hoy» is counted', async () => {
+    const { user, household, server } = setup()
+    const zone = await within(household).findByLabelText('Zona horaria')
+    expect(zone).toHaveValue('UTC')
+    expect(zone).toHaveAccessibleDescription(
+      '«Hoy» y «Atrasado» se cuentan en esta zona, igual para todos.',
+    )
+    await user.selectOptions(zone, 'America/Bogota')
+    await user.click(within(household).getByRole('button', { name: 'Guardar la zona horaria' }))
+    expect(await screen.findByText('Zona horaria guardada')).toBeInTheDocument()
+    expect(server.state.household.timezone).toBe('America/Bogota')
   })
 })

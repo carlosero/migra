@@ -12,6 +12,7 @@ import {
   makeTestApp,
   only,
   TEST_BCRYPT_COST,
+  type TestApp,
 } from '../test-helpers'
 
 interface Snapshot {
@@ -245,5 +246,110 @@ describe('PATCH /api/me', () => {
     const { app } = await makeTestApp()
     const res = await app.request('/api/me', jsonInit('PATCH', { name: 'Ana' }))
     expect(res.status).toBe(401)
+  })
+})
+
+describe('PATCH /api/household', () => {
+  const patch = (test: { app: TestApp['app'] }, cookie: string, body: unknown) =>
+    test.app.request('/api/household', jsonInit('PATCH', body, { cookie }))
+  const snapshot = async (test: { app: TestApp['app'] }, cookie: string) =>
+    (await (await test.app.request('/api/household', { headers: { cookie } })).json()) as Snapshot
+
+  it('changes what comes, raises the revision once, and every member sees it', async () => {
+    const test = await makeTestApp()
+    const ana = await test.register()
+    const luis = await addMember(test, await householdOf(test.app, ana))
+    const before = (await snapshot(test, ana)).revision
+    const res = await patch(test, ana, {
+      name: '  De acá   a allá ',
+      timezone: 'europe/madrid',
+      moveDate: '2027-03-01',
+      context: '  Vamos los dos, con los perros.\r\nEl contrato vence en febrero.  ',
+    })
+    expect(res.status).toBe(200)
+    const household = {
+      id: expect.any(String),
+      name: 'De acá a allá',
+      timezone: 'Europe/Madrid',
+      moveDate: '2027-03-01',
+      context: 'Vamos los dos, con los perros.\nEl contrato vence en febrero.',
+    }
+    expect(await res.json()).toEqual({ revision: before + 1, household })
+    expect(await snapshot(test, luis)).toMatchObject({ revision: before + 1, household })
+  })
+
+  it('leaves the rest as it was, and null takes the date away', async () => {
+    const test = await makeTestApp()
+    const cookie = await test.register()
+    await patch(test, cookie, { moveDate: '2027-03-01', context: 'Algo' })
+    const res = await patch(test, cookie, { moveDate: null })
+    expect(await res.json()).toMatchObject({
+      household: { name: 'Nuestra mudanza', moveDate: null, context: 'Algo' },
+    })
+  })
+
+  it('changes nothing, not even the revision, when it is all the same', async () => {
+    const test = await makeTestApp()
+    const cookie = await test.register()
+    const { revision, household } = await snapshot(test, cookie)
+    const same = [
+      {},
+      { name: 'Nuestra mudanza' },
+      { timezone: household.timezone },
+      { moveDate: null },
+    ]
+    for (const body of same) {
+      const res = await patch(test, cookie, body)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ revision })
+    }
+  })
+
+  it('keeps up to 4000 characters of «Sobre la mudanza»', async () => {
+    const test = await makeTestApp()
+    const cookie = await test.register()
+    const context = `${'ñ'.repeat(3998)}🐕🐕`
+    const res = await patch(test, cookie, { context })
+    expect(res.status).toBe(200)
+    expect((await snapshot(test, cookie)).household.context).toBe(context)
+  })
+
+  it.each([
+    [{ name: '   ' }, 'Escribe un nombre para el hogar.'],
+    [{ name: 'a'.repeat(61) }, 'El nombre puede tener como mucho 60 caracteres.'],
+    [{ name: 42 }, expect.any(String)],
+    [{ timezone: 'Mars/Olympus' }, 'Esa zona horaria no existe.'],
+    [{ moveDate: '2027-02-30' }, 'La fecha tiene que ser AAAA-MM-DD y existir.'],
+    [{ context: 'a'.repeat(4001) }, '«Sobre la mudanza» puede tener como mucho 4000 caracteres.'],
+    [{ context: 'a\u0000' }, 'El texto lleva un carácter que no se puede guardar.'],
+  ])('answers 400 for %j, and changes nothing', async (body, message) => {
+    const test = await makeTestApp()
+    const cookie = await test.register()
+    const before = await snapshot(test, cookie)
+    const res = await patch(test, cookie, body)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: message, code: 'bad_request' })
+    expect(await snapshot(test, cookie)).toEqual(before)
+  })
+
+  it('answers 400 when the body is not JSON', async () => {
+    const test = await makeTestApp()
+    const cookie = await test.register()
+    const res = await test.app.request('/api/household', {
+      method: 'PATCH',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: 'nombre',
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it('needs a session, and only ever changes the household of whoever calls', async () => {
+    const test = await makeTestApp()
+    const ana = await test.register()
+    const marta = await test.register({ email: 'marta@example.com', name: 'Marta' })
+    expect((await patch(test, '', { name: 'Otro' })).status).toBe(401)
+    await patch(test, marta, { name: 'La de Marta', id: await householdOf(test.app, ana) })
+    expect((await snapshot(test, ana)).household.name).toBe('Nuestra mudanza')
+    expect((await snapshot(test, marta)).household.name).toBe('La de Marta')
   })
 })

@@ -3,12 +3,13 @@ import { Link } from 'wouter'
 import { useSession } from '../session'
 import { AccountSection } from '../settings/Account'
 import { HouseholdSection } from '../settings/Household'
+import { MoveSection } from '../settings/Move'
 import { useTasks } from '../tasks/store'
 import { BackIcon } from '../ui/icons'
 import { useDocumentTitle } from '../useDocumentTitle'
 import styles from './Settings.module.css'
 
-/** «Ajustes»: your account and the household; later the move and Claude. */
+/** «Ajustes»: your account, the household and the move; later Claude. */
 export function Settings() {
   useDocumentTitle('Ajustes')
   const account = useSession((s) => s.user?.id ?? null)
@@ -35,6 +36,7 @@ export function Settings() {
       <h1 className={styles.title}>Ajustes</h1>
       <AccountSection />
       <HouseholdSection />
+      <MoveSection />
     </main>
   )
 }

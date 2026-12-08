@@ -26,6 +26,28 @@
     box-shadow var(--duration-fast) var(--ease-out);
 }
 
+.multiline {
+  height: auto;
+  min-height: 46px;
+  padding: 11px 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* A native select that looks like the fields */
+.select {
+  appearance: none;
+  padding-right: 40px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
+    linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 20px) 50%,
+    calc(100% - 15px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
 .input::placeholder {
   color: var(--ink-3);
 }

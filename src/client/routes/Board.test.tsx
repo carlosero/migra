@@ -215,6 +215,48 @@ describe('the list', () => {
   })
 })
 
+describe('the header', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T12:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function renderWithMove(moveDate: string | null) {
+    const server = fakeHouseholdServer([makeTask(1, 'Vender el carro')])
+    server.state.household.moveDate = moveDate
+    mockApi(server.routes)
+    useSession.setState({ status: 'authenticated', user: ANA })
+    render(<Board />)
+  }
+
+  it('counts the days left to the move', async () => {
+    renderWithMove('2027-03-01')
+    expect(await screen.findByText('Faltan 84 días')).toBeVisible()
+  })
+
+  it('counts «Hoy» and «Atrasado» in the time zone of the household', async () => {
+    // At noon UTC on 7 December it is already the 8th in Kiritimati (UTC+14).
+    const server = fakeHouseholdServer([makeTask(1, 'Vender el carro', { dueDate: '2026-12-07' })])
+    server.state.household.timezone = 'Pacific/Kiritimati'
+    server.state.household.moveDate = '2026-12-09'
+    mockApi(server.routes)
+    useSession.setState({ status: 'authenticated', user: ANA })
+    render(<Board />)
+    expect(await screen.findByText('Falta 1 día')).toBeVisible()
+    expect(screen.getByText('Atrasado · 7 dic')).toBeVisible()
+  })
+
+  it('says nothing without a date, or once it has passed', async () => {
+    renderWithMove('2026-12-06')
+    await screen.findByRole('checkbox', { name: '#1 Vender el carro' })
+    expect(screen.queryByText(/Falta|Es hoy/)).not.toBeInTheDocument()
+  })
+})
+
 describe('the list by topic', () => {
   beforeEach(() => {
     // Monday 7 December 2026, at noon (only the date: timers stay real).

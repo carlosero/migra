@@ -7,6 +7,7 @@ import {
   dayOfWeek,
   daysBetween,
   dueLabel,
+  longDay,
   shortDay,
   todayIn,
 } from './dates'
@@ -222,6 +223,17 @@ describe('dateGroup', () => {
     ['2027-01-04', '2026-12-30', 'later'],
   ])('%s on %s is %s', (due, today, expected) => {
     expect(dateGroup(due, today)).toBe(expected)
+  })
+})
+
+describe('longDay', () => {
+  it.each([
+    ['2027-03-01', 'lun 1 mar 2027'],
+    ['2026-12-07', 'lun 7 dic 2026'],
+    ['2026-12-13', 'dom 13 dic 2026'],
+    ['2028-02-29', 'mar 29 feb 2028'],
+  ])('%s is «%s»', (day, expected) => {
+    expect(longDay(day)).toBe(expected)
   })
 })
 

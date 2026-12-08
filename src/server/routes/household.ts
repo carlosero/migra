@@ -1,10 +1,16 @@
 import { Hono } from 'hono'
 import { checkName } from '../../shared/account'
-import type { ApiErrorBody, InviteCodeResponse, UpdateMeResponse } from '../../shared/api'
-import { type HouseholdSnapshot, householdTag } from '../../shared/household'
+import type {
+  ApiErrorBody,
+  HouseholdResponse,
+  InviteCodeResponse,
+  UpdateMeResponse,
+} from '../../shared/api'
+import { type HouseholdSnapshot, householdPatchSchema, householdTag } from '../../shared/household'
 import type { Accounts } from '../domain/accounts'
 import type { Households } from '../domain/households'
 import { type AppEnv, sessionInfo, sessionUser } from './auth'
+import { readBody } from './request'
 
 export interface HouseholdDeps {
   accounts: Accounts
@@ -30,6 +36,15 @@ export function householdRoutes(deps: HouseholdDeps): Hono<AppEnv> {
     if (!snapshot) return c.json<ApiErrorBody>(notFound, 404)
     c.header('ETag', householdTag(householdId, snapshot.revision))
     return c.json<HouseholdSnapshot>(snapshot)
+  })
+
+  // Name, time zone, date of the move or «Sobre la mudanza»: any member.
+  app.patch('/household', async (c) => {
+    const body = await readBody(c, householdPatchSchema)
+    if (!body.ok) return body.response
+    const result = await deps.households.update(sessionUser(c).householdId, body.data)
+    if (!result) return c.json<ApiErrorBody>(notFound, 404)
+    return c.json<HouseholdResponse>(result)
   })
 
   // The link to invite someone: /unirse/<code>. Anyone in the household sees it.

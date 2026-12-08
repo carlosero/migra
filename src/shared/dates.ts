@@ -133,6 +133,11 @@ export function dateGroup(due: string | null, today: string): DateGroup {
   return days <= untilSunday ? 'week' : 'later'
 }
 
+/** «lun 1 mar 2027»: a day with its weekday and year. */
+export function longDay(day: string): string {
+  return `${WEEKDAYS[dayOfWeek(day)] ?? ''} ${dayAndMonth(day, true)}`
+}
+
 /** «Faltan 84 días», «Falta 1 día», «Es hoy»; null without a date or once it has passed. */
 export function countdown(moveDate: string | null, today: string): string | null {
   if (moveDate === null) return null

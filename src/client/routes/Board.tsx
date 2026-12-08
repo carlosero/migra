@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react'
 import { Link, useLocation } from 'wouter'
-import { todayIn } from '../../shared/dates'
+import { countdown, todayIn } from '../../shared/dates'
 import { labelKey } from '../../shared/labels'
 import type { Task } from '../../shared/task'
 import { type TopicId, topicLabel } from '../../shared/topics'
@@ -274,7 +274,9 @@ export function Board() {
   const tasks = useTasks((s) => s.tasks)
   const hasCopy = useTasks((s) => s.base !== null)
   const timeZone = useTasks((s) => s.base?.household.timezone ?? 'UTC')
+  const moveDate = useTasks((s) => s.base?.household.moveDate ?? null)
   const today = todayIn(timeZone)
+  const daysLeft = countdown(moveDate, today)
   const doneCount = useMemo(() => tasks.filter((task) => task.doneAt !== null).length, [tasks])
 
   // By topic or by date, as chosen last on this device.
@@ -650,6 +652,7 @@ export function Board() {
     <main className={styles.page}>
       <header className={styles.appbar}>
         <h1 className={styles.title}>Migra</h1>
+        {daysLeft ? <span className={styles.countdown}>{daysLeft}</span> : null}
         <Menu
           label="Menú"
           icon={<MoreIcon />}

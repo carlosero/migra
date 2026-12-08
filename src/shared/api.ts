@@ -1,4 +1,5 @@
 // Shapes exchanged between the client and the server over /api.
+import type { Household } from './household'
 
 export interface ApiErrorBody {
   /** Human-readable message in Spanish, safe to show as is. */
@@ -92,6 +93,12 @@ export interface InviteInfo {
 /** POST /api/invites/:code/join */
 export interface JoinResponse {
   householdId: string
+}
+
+/** PATCH /api/household: the household as it is now. */
+export interface HouseholdResponse {
+  revision: number
+  household: Household
 }
 
 /** PATCH /api/me */

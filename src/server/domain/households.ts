@@ -1,5 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import { DEFAULT_HOUSEHOLD_NAME, type HouseholdSnapshot, type Member } from '../../shared/household'
+import {
+  DEFAULT_HOUSEHOLD_NAME,
+  type Household,
+  type HouseholdPatch,
+  type HouseholdSnapshot,
+  type Member,
+} from '../../shared/household'
 import { isUniqueViolation } from '../errors'
 import type { Sql } from '../sql'
 import { tasksOf } from './tasks'
@@ -64,6 +70,18 @@ interface HouseholdRow {
   revision: string
 }
 
+const HOUSEHOLD_COLUMNS = 'id, name, move_date::text AS move_date, context, timezone, revision'
+
+function toHousehold(row: HouseholdRow): Household {
+  return {
+    id: row.id,
+    name: row.name,
+    moveDate: row.move_date,
+    context: row.context,
+    timezone: row.timezone,
+  }
+}
+
 /** What each household has, always read for the household of whoever calls. */
 export class Households {
   constructor(private readonly sql: Sql) {}
@@ -113,8 +131,7 @@ export class Households {
   async snapshot(householdId: string): Promise<HouseholdSnapshot | null> {
     return this.sql.transaction(async (tx) => {
       const [row] = await tx.query<HouseholdRow>(
-        `SELECT id, name, move_date::text AS move_date, context, timezone, revision
-           FROM households WHERE id = $1 FOR SHARE`,
+        `SELECT ${HOUSEHOLD_COLUMNS} FROM households WHERE id = $1 FOR SHARE`,
         [householdId],
       )
       if (!row) return null
@@ -124,16 +141,48 @@ export class Households {
       )
       return {
         revision: Number(row.revision),
-        household: {
-          id: row.id,
-          name: row.name,
-          moveDate: row.move_date,
-          context: row.context,
-          timezone: row.timezone,
-        },
+        household: toHousehold(row),
         members,
         tasks: await tasksOf(tx, householdId),
       }
+    })
+  }
+
+  /**
+   * Name, time zone, date of the move or «Sobre la mudanza»: what the patch
+   * brings. Every member sees it, so the revision goes up, unless nothing
+   * changes. Null if the household does not exist.
+   */
+  async update(
+    householdId: string,
+    patch: HouseholdPatch,
+  ): Promise<{ revision: number; household: Household } | null> {
+    return this.sql.transaction(async (tx) => {
+      const [row] = await tx.query<HouseholdRow>(
+        `SELECT ${HOUSEHOLD_COLUMNS} FROM households WHERE id = $1 FOR UPDATE`,
+        [householdId],
+      )
+      if (!row) return null
+      const current = toHousehold(row)
+      const next: Household = {
+        ...current,
+        name: patch.name ?? current.name,
+        timezone: patch.timezone ?? current.timezone,
+        moveDate: patch.moveDate === undefined ? current.moveDate : patch.moveDate,
+        context: patch.context ?? current.context,
+      }
+      if (JSON.stringify(next) === JSON.stringify(current)) {
+        return { revision: Number(row.revision), household: current }
+      }
+      const [updated] = await tx.query<HouseholdRow>(
+        `UPDATE households
+            SET name = $2, timezone = $3, move_date = $4, context = $5, revision = revision + 1
+          WHERE id = $1
+         RETURNING ${HOUSEHOLD_COLUMNS}`,
+        [householdId, next.name, next.timezone, next.moveDate, next.context],
+      )
+      if (!updated) return null
+      return { revision: Number(updated.revision), household: toHousehold(updated) }
     })
   }
 }

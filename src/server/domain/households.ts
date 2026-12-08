@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import {
+  CONTEXT_MAX_LENGTH,
   DEFAULT_HOUSEHOLD_NAME,
   type Household,
   type HouseholdPatch,
   type HouseholdSnapshot,
   type Member,
 } from '../../shared/household'
+import { appendParagraph, charLength } from '../../shared/text'
 import { isUniqueViolation } from '../errors'
 import type { Sql } from '../sql'
 import { tasksOf } from './tasks'
@@ -68,6 +70,11 @@ interface HouseholdRow {
   context: string
   timezone: string
   revision: string
+}
+
+/** A change, and a paragraph to add at the end of «Sobre la mudanza» (Claude). */
+export interface HouseholdChange extends HouseholdPatch {
+  appendContext?: string
 }
 
 const HOUSEHOLD_COLUMNS = 'id, name, move_date::text AS move_date, context, timezone, revision'
@@ -150,13 +157,15 @@ export class Households {
 
   /**
    * Name, time zone, date of the move or «Sobre la mudanza»: what the patch
-   * brings. Every member sees it, so the revision goes up, unless nothing
-   * changes. Null if the household does not exist.
+   * brings; `appendContext` adds a paragraph at the end of the context (after
+   * `context`, if both come). Every member sees it, so the revision goes up,
+   * unless nothing changes. Null if the household does not exist;
+   * `context_too_long` if the context would pass 4000 characters.
    */
   async update(
     householdId: string,
-    patch: HouseholdPatch,
-  ): Promise<{ revision: number; household: Household } | null> {
+    patch: HouseholdChange,
+  ): Promise<{ revision: number; household: Household } | 'context_too_long' | null> {
     return this.sql.transaction(async (tx) => {
       const [row] = await tx.query<HouseholdRow>(
         `SELECT ${HOUSEHOLD_COLUMNS} FROM households WHERE id = $1 FOR UPDATE`,
@@ -170,6 +179,10 @@ export class Households {
         timezone: patch.timezone ?? current.timezone,
         moveDate: patch.moveDate === undefined ? current.moveDate : patch.moveDate,
         context: patch.context ?? current.context,
+      }
+      if (patch.appendContext !== undefined) {
+        next.context = appendParagraph(next.context, patch.appendContext)
+        if (charLength(next.context) > CONTEXT_MAX_LENGTH) return 'context_too_long'
       }
       if (JSON.stringify(next) === JSON.stringify(current)) {
         return { revision: Number(row.revision), household: current }

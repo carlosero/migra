@@ -4,6 +4,7 @@ import {
   type AddTasksResponse,
   addTasksBodySchema,
   MAX_TASKS_PER_HOUSEHOLD,
+  NOTES_MAX_LENGTH,
   type RevisionResponse,
   type TaskResponse,
   taskPatchSchema,
@@ -25,6 +26,8 @@ const titleTaken = {
   error: 'Ya hay un pendiente igual.',
   code: 'title_taken',
 } as const satisfies ApiErrorBody
+
+const NOTES_TOO_LONG = `Las notas pueden tener como mucho ${NOTES_MAX_LENGTH} caracteres.`
 
 const tooManyTasks = {
   error: `Tu hogar ya tiene ${MAX_TASKS_PER_HOUSEHOLD} pendientes contando los hechos: borra alguno para hacer sitio.`,
@@ -55,6 +58,10 @@ export function taskRoutes(deps: TaskDeps): Hono<AppEnv> {
     const result = await deps.tasks.update(user.householdId, user.id, id, body.data)
     if (result === null) return c.json<ApiErrorBody>(notFound, 404)
     if (result === 'title_taken') return c.json<ApiErrorBody>(titleTaken, 409)
+    // Only Claude adds to the notes (appendNotes); the API replaces them, within the schema.
+    if (result === 'notes_too_long') {
+      return c.json<ApiErrorBody>({ error: NOTES_TOO_LONG, code: 'bad_request' }, 400)
+    }
     return c.json<TaskResponse>(result)
   })
 

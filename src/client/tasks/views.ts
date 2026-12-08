@@ -2,9 +2,9 @@
 
 import { type DateGroup, dateGroup } from '../../shared/dates'
 import { labelKey, uniqueLabels } from '../../shared/labels'
+import { matchesQuery } from '../../shared/match'
 import { compareByDate, sortTasks } from '../../shared/order'
 import type { Task } from '../../shared/task'
-import { plainText } from '../../shared/text'
 import { TOPICS, type TopicId } from '../../shared/topics'
 
 export interface TopicSection {
@@ -51,6 +51,9 @@ export function byDate(tasks: readonly Task[], today: string): DateSection[] {
   })
 }
 
+// The search is the same for the app and for Claude.
+export { matchesQuery }
+
 /** What the search and a chosen label leave on the list. */
 export interface ListFilter {
   /** As written in «Buscar». */
@@ -63,26 +66,6 @@ export const NO_FILTER: ListFilter = { query: '', label: null }
 
 export function isFiltering(filter: ListFilter): boolean {
   return filter.label !== null || filter.query.trim() !== ''
-}
-
-/**
- * Whether a task is what was searched, without capitals, accents or signs:
- * «#12» is its number; «#urg», a label that starts so; anything else, every
- * word in its title, notes or labels («12» also finds #12).
- */
-export function matchesQuery(task: Task, query: string): boolean {
-  const text = query.trim()
-  const number = /^#(\d+)$/.exec(text)
-  if (number) return task.number === Number(number[1])
-  if (text.startsWith('#')) {
-    const key = labelKey(text.replace(/^#+/, ''))
-    return key === '' || task.labels.some((label) => labelKey(label).startsWith(key))
-  }
-  const words = plainText(text).split(' ').filter(Boolean)
-  if (words.length === 0) return true
-  if (/^\d+$/.test(text) && task.number === Number(text)) return true
-  const haystack = plainText([task.title, task.notes, ...task.labels].join(' '))
-  return words.every((word) => haystack.includes(word))
 }
 
 /** The tasks that have the label chosen and match the search. */

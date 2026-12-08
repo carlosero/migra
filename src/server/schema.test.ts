@@ -217,6 +217,27 @@ describe('users_password_changed', () => {
     expect(await count(sql, 'sessions WHERE user_id = $1', [luis])).toBe(1)
   })
 
+  it('revokes the personal tokens of that account too, and only those', async () => {
+    const sql = await makeTestDatabase()
+    const { ana, luis } = await couple(sql)
+    for (const [user, hash] of [
+      [ana, 'a1'],
+      [ana, 'a2'],
+      [luis, 'l1'],
+    ]) {
+      await sql.query(
+        "INSERT INTO personal_tokens (user_id, name, token_hash) VALUES ($1, 'Pruebas', $2)",
+        [user, hash],
+      )
+    }
+    await sql.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+      `$2b$04$${'b'.repeat(53)}`,
+      ana,
+    ])
+    expect(await count(sql, 'personal_tokens WHERE user_id = $1', [ana])).toBe(0)
+    expect(await count(sql, 'personal_tokens WHERE user_id = $1', [luis])).toBe(1)
+  })
+
   it('keeps the sessions when the password stays the same', async () => {
     const sql = await makeTestDatabase()
     const { ana } = await couple(sql)

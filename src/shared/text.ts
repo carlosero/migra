@@ -54,3 +54,14 @@ export function truncate(text: string, max: number): string {
   const chars = [...text]
   return chars.length <= max ? text : chars.slice(0, max).join('').trimEnd()
 }
+
+/**
+ * `extra` as a paragraph of its own at the end of `text`, after a blank line
+ * (or alone, if `text` is empty): «añade a las notas», «añade al contexto».
+ */
+export function appendParagraph(text: string, extra: string): string {
+  const head = text.trimEnd()
+  const tail = extra.trim()
+  if (!tail) return head
+  return head ? `${head}\n\n${tail}` : tail
+}

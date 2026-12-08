@@ -44,6 +44,13 @@ export function householdRoutes(deps: HouseholdDeps): Hono<AppEnv> {
     if (!body.ok) return body.response
     const result = await deps.households.update(sessionUser(c).householdId, body.data)
     if (!result) return c.json<ApiErrorBody>(notFound, 404)
+    // Only Claude adds to the context (appendContext); the API replaces it, within the schema.
+    if (result === 'context_too_long') {
+      return c.json<ApiErrorBody>(
+        { error: '«Sobre la mudanza» no cabe: como mucho 4000 caracteres.', code: 'bad_request' },
+        400,
+      )
+    }
     return c.json<HouseholdResponse>(result)
   })
 

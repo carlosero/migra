@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { cleanLabels, uniqueLabels } from '../../shared/labels'
+import { findTasks, type Unresolved } from '../../shared/match'
 import {
   type AddResult,
   type AddTasksResponse,
   MAX_TASKS_PER_HOUSEHOLD,
   type NewTask,
+  NOTES_MAX_LENGTH,
   type RevisionResponse,
   type Task,
   type TaskPatch,
   type TaskResponse,
 } from '../../shared/task'
-import { titleKey } from '../../shared/text'
+import { appendParagraph, charLength, titleKey } from '../../shared/text'
 import type { TopicId } from '../../shared/topics'
 import { classify } from '../../shared/topics/classify'
 import { isUniqueViolation } from '../errors'
@@ -182,8 +184,68 @@ function changedColumns(
   return columns
 }
 
+/** Writes the columns that change (and `updated_at`) and gives the task as it is now. */
+async function updateColumns(
+  tx: Sql,
+  householdId: string,
+  id: string,
+  columns: [column: string, value: unknown][],
+  now: string,
+): Promise<Task> {
+  const all: [string, unknown][] = [...columns, ['updated_at', now]]
+  // The column names come from changedColumns, never from the request.
+  const assignments = all.map(([column], index) => `${column} = $${index + 3}`)
+  return writeTask(
+    tx,
+    `UPDATE tasks SET ${assignments.join(', ')} WHERE household_id = $1 AND id = $2`,
+    [householdId, id, ...all.map(([, value]) => value)],
+  )
+}
+
 /** Adding would leave the household with more than 2000 tasks: nothing is added. */
 class TooManyTasksError extends Error {}
+
+/** Back to pending, a task would share its title with one that is pending: nothing changes. */
+class TitleTakenError extends Error {
+  constructor(
+    readonly task: Task,
+    readonly pending: Task,
+  ) {
+    super('title taken')
+  }
+}
+
+/** A change, and a paragraph to add at the end of the notes (Claude: «anota en la 12…»). */
+export interface TaskChange extends TaskPatch {
+  appendNotes?: string
+}
+
+/** Tasks named by reference that were not all found: nothing changed. */
+export interface NotAllFound {
+  kind: 'unresolved'
+  unresolved: Unresolved[]
+}
+
+/** Marking several as done, or back to pending: each one either changed or was so already. */
+export interface DoneByRef {
+  kind: 'done'
+  revision: number
+  changed: Task[]
+  unchanged: Task[]
+}
+
+/** Back to pending, `task` would share its title with `pending`: nothing changed. */
+export interface ReopenTaken {
+  kind: 'title_taken'
+  task: Task
+  pending: Task
+}
+
+export interface RemovedByRef {
+  kind: 'removed'
+  revision: number
+  removed: Task[]
+}
 
 /** What a change did: `changed` raises the revision of the household. */
 interface Change<T> {
@@ -325,40 +387,132 @@ export class Tasks {
 
   /**
    * Changes only the fields that come, so the last change of each field wins.
-   * Done by the caller; back to pending clears who and when. A patch that
-   * changes nothing keeps the revision. Null if the task is not in the
-   * household (or is deleted); `title_taken` if it would be pending with the
-   * title of another pending task.
+   * Done by the caller; back to pending clears who and when. `appendNotes`
+   * adds a paragraph at the end of the notes (after `notes`, if both come).
+   * A patch that changes nothing keeps the revision. Null if the task is not
+   * in the household (or is deleted); `title_taken` if it would be pending
+   * with the title of another pending task; `notes_too_long` if the notes
+   * would pass 4000 characters.
    */
   async update(
     householdId: string,
     userId: string,
     id: string,
-    patch: TaskPatch,
-  ): Promise<TaskResponse | 'title_taken' | null> {
+    patch: TaskChange,
+  ): Promise<TaskResponse | 'title_taken' | 'notes_too_long' | null> {
     try {
-      const result = await this.change(householdId, async (tx): Promise<Change<Task | null>> => {
-        const found = await findTask(tx, householdId, id)
-        if (!found || found.deleted) return { changed: false, value: null }
-        const now = this.timestamp()
-        const labels = patch.labels && cleanLabels(patch.labels, await labelsOf(tx, householdId))
-        const columns = changedColumns(found.task, { ...patch, labels }, userId, now)
-        if (columns.length === 0) return { changed: false, value: found.task }
-        columns.push(['updated_at', now])
-        // The column names come from changedColumns, never from the request.
-        const assignments = columns.map(([column], index) => `${column} = $${index + 3}`)
-        const task = await writeTask(
-          tx,
-          `UPDATE tasks SET ${assignments.join(', ')} WHERE household_id = $1 AND id = $2`,
-          [householdId, id, ...columns.map(([, value]) => value)],
-        )
-        return { changed: true, value: task }
-      })
-      return result?.value ? { revision: result.revision, task: result.value } : null
+      const result = await this.change(
+        householdId,
+        async (tx): Promise<Change<Task | 'notes_too_long' | null>> => {
+          const found = await findTask(tx, householdId, id)
+          if (!found || found.deleted) return { changed: false, value: null }
+          const { appendNotes, ...fields } = patch
+          if (appendNotes !== undefined) {
+            fields.notes = appendParagraph(fields.notes ?? found.task.notes, appendNotes)
+            if (charLength(fields.notes) > NOTES_MAX_LENGTH) {
+              return { changed: false, value: 'notes_too_long' }
+            }
+          }
+          const now = this.timestamp()
+          const labels =
+            fields.labels && cleanLabels(fields.labels, await labelsOf(tx, householdId))
+          const columns = changedColumns(found.task, { ...fields, labels }, userId, now)
+          if (columns.length === 0) return { changed: false, value: found.task }
+          return { changed: true, value: await updateColumns(tx, householdId, id, columns, now) }
+        },
+      )
+      if (!result?.value) return null
+      if (result.value === 'notes_too_long') return 'notes_too_long'
+      return { revision: result.revision, task: result.value }
     } catch (error) {
       if (isUniqueViolation(error, PENDING_TITLE_INDEX)) return 'title_taken'
       throw error
     }
+  }
+
+  /**
+   * Marks as done (or back to pending) the tasks named by number or title, as
+   * one change: all of them have to be found, or nothing changes. Among
+   * several with the same name, the one that can change is chosen. Null if
+   * the household is gone.
+   */
+  async completeByRef(
+    householdId: string,
+    userId: string,
+    refs: readonly string[],
+    done: boolean,
+  ): Promise<DoneByRef | NotAllFound | ReopenTaken | null> {
+    try {
+      const result = await this.change(
+        householdId,
+        async (tx): Promise<Change<Omit<DoneByRef, 'revision'> | NotAllFound>> => {
+          const all = await tasksOf(tx, householdId)
+          const { found, unresolved } = findTasks(
+            all,
+            refs,
+            (task) => (task.doneAt === null) === done,
+          )
+          if (unresolved.length > 0) {
+            return { changed: false, value: { kind: 'unresolved', unresolved } }
+          }
+          const now = this.timestamp()
+          const changed: Task[] = []
+          const unchanged: Task[] = []
+          for (const task of found) {
+            const columns = changedColumns(task, { done }, userId, now)
+            if (columns.length === 0) {
+              unchanged.push(task)
+              continue
+            }
+            if (!done) {
+              const pending = await findPending(tx, householdId, titleKey(task.title))
+              if (pending) throw new TitleTakenError(task, pending)
+            }
+            changed.push(await updateColumns(tx, householdId, task.id, columns, now))
+          }
+          return { changed: changed.length > 0, value: { kind: 'done', changed, unchanged } }
+        },
+      )
+      if (!result) return null
+      if (result.value.kind === 'unresolved') return result.value
+      return { ...result.value, revision: result.revision }
+    } catch (error) {
+      if (error instanceof TitleTakenError) {
+        return { kind: 'title_taken', task: error.task, pending: error.pending }
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Deletes (softly, as «Borrar» in the app) the tasks named by number or
+   * title, as one change: all of them have to be found, or nothing changes.
+   * Among several with the same name, the pending one. Null if the
+   * household is gone.
+   */
+  async removeByRef(
+    householdId: string,
+    refs: readonly string[],
+  ): Promise<RemovedByRef | NotAllFound | null> {
+    const result = await this.change(
+      householdId,
+      async (tx): Promise<Change<Omit<RemovedByRef, 'revision'> | NotAllFound>> => {
+        const all = await tasksOf(tx, householdId)
+        const { found, unresolved } = findTasks(all, refs, (task) => task.doneAt === null)
+        if (unresolved.length > 0) {
+          return { changed: false, value: { kind: 'unresolved', unresolved } }
+        }
+        await tx.query(
+          `UPDATE tasks SET deleted_at = $3
+            WHERE household_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+          [householdId, found.map((task) => task.id), this.timestamp()],
+        )
+        return { changed: found.length > 0, value: { kind: 'removed', removed: found } }
+      },
+    )
+    if (!result) return null
+    if (result.value.kind === 'unresolved') return result.value
+    return { ...result.value, revision: result.revision }
   }
 
   /**

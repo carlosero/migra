@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 import type { SessionUserInfo } from '../../shared/api'
+import type { ConnectionInfo } from '../../shared/oauth'
 import type { PersonalTokenInfo } from '../../shared/tokens'
 import { useSession } from '../session'
 import { rememberedAccount } from '../storage'
@@ -23,10 +24,18 @@ const ANA: SessionUserInfo = {
 const session = useSession.getState()
 const offline = () => Promise.reject(new TypeError('Failed to fetch'))
 
-/** Ajustes, with the household server in memory (and its `tokens`) and `extra` routes on top. */
-function setup(extra: Record<string, Handler> = {}, tokens: PersonalTokenInfo[] = []) {
+/**
+ * Ajustes, with the household server in memory (with its `tokens` and
+ * `connections`) and `extra` routes on top.
+ */
+function setup(
+  extra: Record<string, Handler> = {},
+  tokens: PersonalTokenInfo[] = [],
+  connections: ConnectionInfo[] = [],
+) {
   const server = fakeHouseholdServer()
   server.state.tokens = tokens
+  server.state.connections = connections
   const api = mockApi({ ...server.routes, ...extra })
   const user = userEvent.setup()
   render(
@@ -222,7 +231,10 @@ describe('Ajustes › Hogar', () => {
     expect(within(household).queryByRole('button', { name: 'Compartir' })).not.toBeInTheDocument()
   })
 
-  it('«/ajustes#hogar» goes straight to it', () => {
+  it.each([
+    ['hogar', 'Hogar'],
+    ['claude', 'Conectar con Claude'],
+  ])('«/ajustes#%s» goes straight to it, also once the household arrives', async (hash, name) => {
     const scrolled: Element[] = []
     Object.defineProperty(Element.prototype, 'scrollIntoView', {
       configurable: true,
@@ -231,11 +243,14 @@ describe('Ajustes › Hogar', () => {
       },
     })
     const before = window.location.href
-    window.history.replaceState(null, '', '/ajustes#hogar')
+    window.history.replaceState(null, '', `/ajustes#${hash}`)
     try {
       const { household } = setup()
-      expect(scrolled).toHaveLength(1)
-      expect(scrolled[0]).toBe(household)
+      const section = screen.getByRole('region', { name })
+      expect(scrolled).toEqual([section])
+      // The sections above take their height when the household arrives.
+      await within(household).findByText(linkTo('invitacion-0001x'))
+      await waitFor(() => expect(scrolled).toEqual([section, section]))
     } finally {
       window.history.replaceState(null, '', before)
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
@@ -350,17 +365,165 @@ async function createToken(user: ReturnType<typeof userEvent.setup>, name: strin
   return form
 }
 
-describe('Ajustes › Tokens personales', () => {
-  it('comes after «La mudanza»', () => {
+const MCP = `${window.location.origin}/mcp`
+
+describe('Ajustes › Conectar con Claude', () => {
+  it('comes after «La mudanza», before the apps and the tokens', () => {
     setup()
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Tu cuenta',
       'Hogar',
       'La mudanza',
+      'Conectar con Claude',
+      'Apps conectadas',
       'Tokens personales',
     ])
   })
 
+  it('shows the address of the MCP, the steps, and copies it', async () => {
+    const { user } = setup()
+    const claude = screen.getByRole('region', { name: 'Conectar con Claude' })
+    expect(within(claude).getByText(MCP)).toBeInTheDocument()
+    expect(
+      within(within(claude).getByRole('list', { name: 'Cómo conectar Claude' }))
+        .getAllByRole('listitem')
+        .map((step) => step.textContent),
+    ).toEqual([
+      'En Claude (web, escritorio o teléfono), abre Ajustes → Conectores.',
+      'Añadir conector personalizado: nombre migra y esta dirección.',
+      'Conectar y luego Permitir aquí.',
+    ])
+    expect(
+      within(claude).getByText('Cada persona del hogar conecta su cuenta.'),
+    ).toBeInTheDocument()
+
+    await user.click(within(claude).getByRole('button', { name: 'Copiar la dirección' }))
+    expect(await navigator.clipboard.readText()).toBe(MCP)
+    expect(await screen.findByText('Dirección copiada')).toBeInTheDocument()
+  })
+
+  it('«/ajustes#claude» (from the empty list) is this section', () => {
+    setup()
+    expect(document.getElementById('claude')).toBe(
+      screen.getByRole('region', { name: 'Conectar con Claude' }),
+    )
+  })
+})
+
+/** An app as the server lists it: connected a day ago and unused, unless `fields` says otherwise. */
+function connection(name: string, fields: Partial<ConnectionInfo> = {}): ConnectionInfo {
+  return {
+    clientId: `cliente-${name.toLowerCase().replace(/\W+/g, '-')}`,
+    clientName: name,
+    connectedAt: new Date(Date.now() - 24 * HOUR).toISOString(),
+    lastUsedAt: null,
+    ...fields,
+  }
+}
+
+describe('Ajustes › Apps conectadas', () => {
+  it('lists each app with since when it is connected and its last use', async () => {
+    setup(
+      {},
+      [],
+      [
+        connection('Claude', { lastUsedAt: new Date(Date.now() - 3 * 60_000).toISOString() }),
+        connection('App sin nombre'),
+      ],
+    )
+    const apps = screen.getByRole('region', { name: 'Apps conectadas' })
+    const rows = within(
+      await within(apps).findByRole('list', { name: 'Tus apps conectadas' }),
+    ).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^ClaudeDesde el \d+ \S+ · usada hace 3 minDesconectar$/),
+      expect.stringMatching(/^App sin nombreDesde el \d+ \S+ · sin usarDesconectar$/),
+    ])
+  })
+
+  it('says there are none yet and points to the steps', async () => {
+    setup()
+    const apps = screen.getByRole('region', { name: 'Apps conectadas' })
+    expect(
+      await within(apps).findByText(
+        'Ninguna todavía. Sigue los pasos de arriba para conectar Claude.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(apps).queryByRole('list')).not.toBeInTheDocument()
+  })
+
+  it('asks before disconnecting, and then the app goes', async () => {
+    const { user, calls, server } = setup({}, [], [connection('Claude'), connection('Otra app')])
+    await user.click(await screen.findByRole('button', { name: 'Desconectar Claude' }))
+    const confirm = screen.getByRole('alertdialog', { name: '¿Desconectar «Claude»?' })
+    expect(confirm).toHaveTextContent('Dejará de poder usar los pendientes del hogar.')
+    await user.click(within(confirm).getByRole('button', { name: 'Cancelar' }))
+    expect(calls.some((call) => call.key.startsWith('DELETE'))).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'Desconectar Claude' }))
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: '¿Desconectar «Claude»?' })).getByRole(
+        'button',
+        { name: 'Desconectar' },
+      ),
+    )
+    expect(calls.at(-1)?.key).toBe('DELETE /api/connections/cliente-claude')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Desconectar Claude' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: 'Desconectar Otra app' })).toBeInTheDocument()
+    expect(await screen.findByText('«Claude» desconectada')).toBeInTheDocument()
+    expect(server.state.connections.map((one) => one.clientName)).toEqual(['Otra app'])
+  })
+
+  it('takes an app already gone as disconnected', async () => {
+    const { user, server } = setup({}, [], [connection('Claude')])
+    await screen.findByRole('button', { name: 'Desconectar Claude' })
+    server.state.connections = []
+    await user.click(screen.getByRole('button', { name: 'Desconectar Claude' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Desconectar' }),
+    )
+    expect(await screen.findByText('«Claude» desconectada')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Desconectar Claude' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the app and says why when it cannot disconnect it', async () => {
+    const { user } = setup(
+      { 'DELETE /api/connections/:clientId': offline },
+      [],
+      [connection('Claude')],
+    )
+    await user.click(await screen.findByRole('button', { name: 'Desconectar Claude' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Desconectar' }),
+    )
+    expect(
+      await screen.findByText(
+        'Sin conexión: la app sigue conectada. Vuelve a probar cuando tengas señal.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Desconectar Claude' })).toBeInTheDocument()
+  })
+
+  it('offers to try again when the apps do not load', async () => {
+    let fail = true
+    const { user } = setup({
+      'GET /api/connections': () =>
+        fail ? offline() : jsonResponse({ connections: [connection('Claude')] }),
+    })
+    const apps = screen.getByRole('region', { name: 'Apps conectadas' })
+    expect(await within(apps).findByRole('alert')).toHaveTextContent(
+      'No se pudieron cargar las apps conectadas.',
+    )
+    fail = false
+    await user.click(within(apps).getByRole('button', { name: 'Reintentar' }))
+    expect(await within(apps).findByText('Claude')).toBeInTheDocument()
+    expect(within(apps).queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('Ajustes › Tokens personales', () => {
   it('lists each token with when it was made and last used, never the token', async () => {
     setup({}, [
       token('Claude Code (portátil)', {

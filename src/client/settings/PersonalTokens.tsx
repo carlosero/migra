@@ -11,13 +11,8 @@ import { Dialog } from '../ui/Dialog'
 import { TextField } from '../ui/TextField'
 import { showToast } from '../ui/toast'
 import { copy, mcpAddress } from './copy'
+import { problem } from './problem'
 import { createdOn, usedAgo } from './when'
-
-/** Why it did not happen: no signal, what the server said, or something else. */
-function problem(error: unknown, offline: string, fallback: string): string {
-  if (error instanceof ApiError) return error.code === 'network' ? offline : error.message
-  return fallback
-}
 
 /** The command that adds the MCP to Claude Code with a token. */
 function claudeCodeCommand(token: string): string {

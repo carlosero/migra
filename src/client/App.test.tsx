@@ -206,6 +206,38 @@ describe('session guard', () => {
   })
 })
 
+describe('«Conectar» without a session', () => {
+  it('logs in first and comes back with the whole request', async () => {
+    // «%25» and «+» must survive the round trip unchanged (decoded only once).
+    const query =
+      'response_type=code&client_id=cliente-1&redirect_uri=https%3A%2F%2Fclaude.example%2Fcb&state=a%2541+b%2Bc'
+    const { calls } = mockApi({
+      'GET /api/auth/session': () => jsonResponse(anonymous),
+      'POST /api/auth/login': () => jsonResponse(loggedIn),
+      'GET /api/oauth/client': () =>
+        jsonResponse({
+          clientName: 'Claude',
+          householdName: 'Nuestra mudanza',
+          redirectHost: 'claude.example',
+        }),
+    })
+    const location = renderAt(`/conectar?${query}`)
+    await userEvent.type(await screen.findByLabelText('Correo'), ANA.email)
+    expect(location.history.at(-1)).toBe(`/entrar?next=${encodeURIComponent(`/conectar?${query}`)}`)
+    await userEvent.type(screen.getByLabelText('Contraseña'), 'mi-clave-larga{Enter}')
+    expect(
+      await screen.findByRole('heading', {
+        name: '«Claude» quiere usar los pendientes de «Nuestra mudanza»',
+      }),
+    ).toBeInTheDocument()
+    expect(location.history.at(-1)).toBe(`/conectar?${query}`)
+    expect(screen.getByText(/Entraste como Ana \(ana@example\.com\)/)).toBeInTheDocument()
+    expect(calls.map((c) => c.key)).toContain('GET /api/oauth/client')
+    // The board is not loaded for nothing on the way.
+    expect(calls.map((c) => c.key)).not.toContain('GET /api/household')
+  })
+})
+
 describe('«Crear cuenta»', () => {
   async function fill(fields: {
     name?: string

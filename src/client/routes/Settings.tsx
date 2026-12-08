@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { Link } from 'wouter'
 import { useSession } from '../session'
 import { AccountSection } from '../settings/Account'
+import { ConnectClaude } from '../settings/ConnectClaude'
+import { ConnectedApps } from '../settings/ConnectedApps'
 import { HouseholdSection } from '../settings/Household'
 import { MoveSection } from '../settings/Move'
 import { PersonalTokens } from '../settings/PersonalTokens'
@@ -10,7 +12,13 @@ import { BackIcon } from '../ui/icons'
 import { useDocumentTitle } from '../useDocumentTitle'
 import styles from './Settings.module.css'
 
-/** «Ajustes»: your account, the household, the move and the tokens for Claude. */
+/** The section that the address names after «#», at the top of the screen. */
+function scrollToHash() {
+  const section = window.location.hash.slice(1)
+  if (section) document.getElementById(section)?.scrollIntoView?.({ block: 'start' })
+}
+
+/** «Ajustes»: your account, the household, the move and how Claude gets in. */
 export function Settings() {
   useDocumentTitle('Ajustes')
   const account = useSession((s) => s.user?.id ?? null)
@@ -20,11 +28,16 @@ export function Settings() {
     if (account) useTasks.getState().open(account)
   }, [account])
 
-  // «/ajustes#hogar» (from the empty list): straight to that section.
+  // «/ajustes#hogar» or «/ajustes#claude» (from the empty list): straight to
+  // that section, and again once the household arrives, when the sections
+  // above it take their height.
+  const loaded = useTasks((s) => s.base !== null)
   useEffect(() => {
-    const section = window.location.hash.slice(1)
-    if (section) document.getElementById(section)?.scrollIntoView?.({ block: 'start' })
+    scrollToHash()
   }, [])
+  useEffect(() => {
+    if (loaded) scrollToHash()
+  }, [loaded])
 
   return (
     <main className={styles.page}>
@@ -38,6 +51,8 @@ export function Settings() {
       <AccountSection />
       <HouseholdSection />
       <MoveSection />
+      <ConnectClaude />
+      <ConnectedApps />
       <PersonalTokens />
     </main>
   )

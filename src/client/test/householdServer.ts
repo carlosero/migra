@@ -5,6 +5,7 @@ import {
   householdTag,
 } from '../../shared/household'
 import { cleanLabels } from '../../shared/labels'
+import type { ConnectionInfo } from '../../shared/oauth'
 import type { NewTaskInput, Task, TaskPatchInput } from '../../shared/task'
 import { titleKey } from '../../shared/text'
 import { createTokenBodySchema, type PersonalTokenInfo } from '../../shared/tokens'
@@ -62,6 +63,7 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
     members: [{ id: 'cuenta-de-ana', name: 'Ana' }],
     inviteCode: 'invitacion-0001x',
     tokens: [] as PersonalTokenInfo[],
+    connections: [] as ConnectionInfo[],
   }
   let ids = 0
   let codes = 1
@@ -126,6 +128,15 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
         return jsonResponse({ error: 'Ese token ya no existe.', code: 'not_found' }, 404)
       }
       state.tokens = state.tokens.filter((token) => token.id !== id)
+      return new Response(null, { status: 204 })
+    },
+    'GET /api/connections': () => jsonResponse({ connections: state.connections }),
+    'DELETE /api/connections/:clientId': (_init, url) => {
+      const clientId = decodeURIComponent(segments(url)[3] ?? '')
+      if (!state.connections.some((connection) => connection.clientId === clientId)) {
+        return jsonResponse({ error: 'Esa app ya no está conectada.', code: 'not_found' }, 404)
+      }
+      state.connections = state.connections.filter((connection) => connection.clientId !== clientId)
       return new Response(null, { status: 204 })
     },
     'POST /api/tasks': (init) => {

@@ -1,4 +1,5 @@
-// Dates as Ajustes shows them: «Creado el 5 dic. · usado hace 2 h».
+// Dates as Ajustes shows them: «Creado el 5 dic. · usado hace 2 h» for a token,
+// «Desde el 5 dic. · usada hace 3 min» for a connected app.
 
 const MONTHS = [
   'ene.',
@@ -32,6 +33,11 @@ export function createdOn(iso: string, now: number = Date.now()): string {
   return `Creado el ${day(iso, now)}`
 }
 
+/** Since when an app is connected: «Desde el 5 dic.». */
+export function connectedSince(iso: string, now: number = Date.now()): string {
+  return `Desde el ${day(iso, now)}`
+}
+
 /** The last use, with «used» agreeing with what was used («usado», «usada»). */
 function lastUse(used: string) {
   return (iso: string | null, now: number = Date.now()): string => {
@@ -48,3 +54,6 @@ function lastUse(used: string) {
 
 /** A token (masculine): «usado hace 2 h», «sin usar». */
 export const usedAgo = lastUse('usado')
+
+/** An app (feminine): «usada hace 3 min», «sin usar». */
+export const usedAgoFeminine = lastUse('usada')

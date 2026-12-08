@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Redirect, Route, Switch, useLocation } from 'wouter'
 import { setUnauthorizedHandler } from './api'
 import { Board } from './routes/Board'
+import { Connect } from './routes/Connect'
 import { Join } from './routes/Join'
 import { Login } from './routes/Login'
 import { LoginForm } from './routes/LoginForm'
@@ -113,6 +114,9 @@ function PrivateRoutes() {
       </Route>
       <Route path="/ajustes">
         <Settings />
+      </Route>
+      <Route path="/conectar">
+        <Connect />
       </Route>
       <Route>
         <FullPageMessage

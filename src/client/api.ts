@@ -12,6 +12,12 @@ import type {
 } from '../shared/api'
 import type { HouseholdPatchInput, HouseholdSnapshot } from '../shared/household'
 import type {
+  AuthorizeDecisionBody,
+  AuthorizeDecisionResponse,
+  ConnectionsResponse,
+  OAuthClientResponse,
+} from '../shared/oauth'
+import type {
   AddTasksResponse,
   NewTaskInput,
   RevisionResponse,
@@ -161,6 +167,28 @@ export const tokensApi = {
   /** The answer carries the token itself: the only time it is seen. */
   create: (name: string) => request<CreatedTokenResponse>('POST', '/tokens', { name }),
   revoke: (id: string) => request<void>('DELETE', `/tokens/${encodeURIComponent(id)}`),
+}
+
+export const oauthApi = {
+  /**
+   * Who is asking, for which household and where the answer goes, for
+   * «Conectar»: 404 when the client is unknown, 400 when the redirect_uri is
+   * not one it registered.
+   */
+  client: (clientId: string, redirectUri: string) =>
+    request<OAuthClientResponse>(
+      'GET',
+      `/oauth/client?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri })}`,
+    ),
+  /** «Permitir» or «Cancelar»: where the browser goes next. */
+  authorize: (body: AuthorizeDecisionBody) =>
+    request<AuthorizeDecisionResponse>('POST', '/oauth/authorize', body),
+}
+
+export const connectionsApi = {
+  list: () => request<ConnectionsResponse>('GET', '/connections'),
+  disconnect: (clientId: string) =>
+    request<void>('DELETE', `/connections/${encodeURIComponent(clientId)}`),
 }
 
 const taskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`

@@ -48,7 +48,7 @@ src/
                    sync.ts (conexión, vuelta a la app y refresco), views.ts (por tema, por fecha, buscar y filtrar: puro), shortcuts.ts,
                    describe.ts (cómo se nombra un pendiente), ids.ts, links.ts (los enlaces de las notas),
                    AddForm, TaskRow, TaskSheet, LabelInput, ShortcutsHelp
-    settings/      Account, Household (invitación), HouseholdFields (nombre y zona horaria), Move (fecha y «Sobre la mudanza»), ConnectClaude, ConnectedApps, PersonalTokens, copy.ts, when.ts
+    settings/      Account, Household (invitación), HouseholdFields (nombre y zona horaria), Move (fecha y «Sobre la mudanza»), ConnectClaude, ConnectedApps, PersonalTokens, copy.ts, problem.ts, when.ts
     pwa/           state.ts, register.ts (service worker y versión nueva), install.ts, badge.ts
     ui/            Button, Dialog (también hoja inferior), TextField, Menu, Toaster…; viewport.ts (lo que deja ver el teclado del teléfono)
     styles/        tokens.css, global.css

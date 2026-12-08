@@ -1,7 +1,8 @@
 /*
  * Interface tokens (colors, type, spacing and motion) in light and dark,
  * taken from docs/boceto.html. Every text color keeps AA contrast (4.5:1) on
- * every surface, and the topic colors 3:1 as marks.
+ * every surface, the highlight of a new row (--accent-soft) included, and the
+ * topic colors 3:1 as marks.
  */
 :root {
   color-scheme: light dark;
@@ -11,7 +12,7 @@
   --surface-2: #eeeee9;
   --ink: #1b1f24;
   --ink-2: #575e68;
-  --ink-3: #646a73;
+  --ink-3: #616770;
   --line: #e1e1db;
   --accent: #2a5689;
   --accent-ink: #ffffff;

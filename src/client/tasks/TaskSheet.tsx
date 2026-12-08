@@ -98,6 +98,12 @@ interface Draft {
   notes: string
 }
 
+/** As tall as what the box says, so that none of it is hidden (borders: 1 px). */
+function fitToText(input: HTMLTextAreaElement) {
+  input.style.height = 'auto'
+  if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`
+}
+
 function draftOf(task: Task): Draft {
   return {
     title: task.title,
@@ -140,6 +146,22 @@ function SheetFields({ task, timeZone, save, onDone }: SheetFieldsProps) {
   const known = useMemo(() => householdLabels(tasks), [tasks])
 
   const change = (fields: Partial<Draft>) => setDraft((current) => ({ ...current, ...fields }))
+
+  // The whole title in sight (120 characters are four lines on a phone): when
+  // the sheet opens or the screen turns, and with each change (onChange).
+  useEffect(() => {
+    const input = titleField.current
+    if (!input || typeof ResizeObserver === 'undefined') return
+    let width = -1
+    const observer = new ResizeObserver(() => {
+      // Only a new width: the height that fitToText sets comes back here too.
+      if (input.clientWidth === width) return
+      width = input.clientWidth
+      fitToText(input)
+    })
+    observer.observe(input)
+    return () => observer.disconnect()
+  }, [])
 
   useLayoutEffect(() => {
     save.current = () => {
@@ -239,6 +261,7 @@ function SheetFields({ task, timeZone, save, onDone }: SheetFieldsProps) {
           onChange={(event) => {
             change({ title: event.target.value })
             setTitleError(null)
+            fitToText(event.target)
           }}
           onKeyDown={onTitleKeyDown}
         />

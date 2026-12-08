@@ -18,6 +18,8 @@ import { type ListView, savedView, saveView } from '../storage'
 import { AddForm } from '../tasks/AddForm'
 import { taskName } from '../tasks/describe'
 import { waitingChanges } from '../tasks/outbox'
+import { ShortcutsHelp } from '../tasks/ShortcutsHelp'
+import { finePointer, type Shortcut, useShortcuts } from '../tasks/shortcuts'
 import { useTasks } from '../tasks/store'
 import { TaskRow } from '../tasks/TaskRow'
 import { TaskSheet } from '../tasks/TaskSheet'
@@ -317,6 +319,8 @@ export function Board() {
   const list = useRef<HTMLDivElement>(null)
   const after = useRef<AfterChange | null>(null)
   const searchButton = useRef<HTMLButtonElement>(null)
+  const addField = useRef<HTMLTextAreaElement>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
   const searchField = useRef<HTMLInputElement>(null)
   const filterChip = useRef<HTMLButtonElement>(null)
 
@@ -520,6 +524,44 @@ export function Board() {
     [announce],
   )
 
+  // The keyboard on the list (tasks/shortcuts.ts): never while typing, nor
+  // with a sheet, a dialog or a menu on top.
+  useShortcuts((shortcut: Shortcut): boolean => {
+    if (shortcut === 'help') {
+      setHelpOpen(true)
+      return true
+    }
+    if (shortcut === 'add') {
+      if (!addField.current) return false
+      addField.current.focus()
+      return true
+    }
+    const all = checks(list.current)
+    const focused = document.activeElement
+    // The row with the focus, on its circle or anywhere else in it.
+    const row = focused?.closest<HTMLElement>('[data-task]') ?? null
+    const index = row ? all.findIndex((check) => row.contains(check)) : -1
+    if (shortcut === 'next' || shortcut === 'previous') {
+      // From nowhere (the page itself), the arrows go to the first or the last row.
+      if (index < 0 && focused && focused !== document.body) return false
+      const next =
+        index < 0
+          ? shortcut === 'next'
+            ? all[0]
+            : all.at(-1)
+          : all[shortcut === 'next' ? index + 1 : index - 1]
+      if (!next) return index >= 0
+      next.focus()
+      return true
+    }
+    const id = row?.dataset.task
+    const task = id ? tasks.find((candidate) => candidate.id === id) : undefined
+    if (!task) return false
+    if (shortcut === 'edit') open(task)
+    else remove(task)
+    return true
+  })
+
   const clearLabel = () => {
     setLabel(null)
     searchButton.current?.focus()
@@ -673,6 +715,9 @@ export function Board() {
           icon={<MoreIcon />}
           items={[
             { label: 'Ajustes', onSelect: () => navigate('/ajustes') },
+            ...(finePointer()
+              ? [{ label: 'Atajos de teclado', onSelect: () => setHelpOpen(true) }]
+              : []),
             { label: 'Salir', onSelect: () => void logout() },
           ]}
         />
@@ -699,13 +744,14 @@ export function Board() {
         ) : null}
       </div>
       {tasks.length > 0 ? <Progress done={doneCount} total={tasks.length} /> : null}
-      <AddForm onAdd={add} />
+      <AddForm onAdd={add} fieldRef={addField} />
       {tasks.length > 0 ? toolbar : null}
       <div ref={list}>{content}</div>
       <p className="sr-only" aria-live="polite">
         <span key={message.count}>{message.text}</span>
       </p>
       <TaskSheet task={sheetTask} timeZone={timeZone} onClose={closeSheet} onDelete={remove} />
+      <ShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </main>
   )
 }

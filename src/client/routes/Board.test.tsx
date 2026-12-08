@@ -277,6 +277,90 @@ describe('a new version', () => {
   })
 })
 
+describe('with the keyboard', () => {
+  it('moves with the arrows, opens with E or Intro and deletes with Supr', async () => {
+    renderBoard([makeTask(1, 'Uno'), makeTask(2, 'Dos'), makeTask(3, 'Tres')])
+    const circle = (name: string) => screen.getByRole('checkbox', { name })
+    await screen.findByRole('checkbox', { name: '#1 Uno' })
+
+    // From the page itself, the arrows go to the first or the last row.
+    await userEvent.keyboard('{ArrowUp}')
+    expect(circle('#3 Tres')).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(circle('#3 Tres')).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+    expect(circle('#1 Uno')).toHaveFocus()
+
+    await userEvent.keyboard('e')
+    const sheet = await screen.findByRole('dialog', { name: 'Pendiente #1' })
+    // With the sheet open, the keys are the sheet's.
+    await userEvent.keyboard('{Delete}')
+    expect(screen.getByRole('dialog', { name: 'Pendiente #1' })).toBeVisible()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Listo' }))
+    expect(screen.getByRole('button', { name: 'Uno' })).toHaveFocus()
+
+    circle('#2 Dos').focus()
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByRole('dialog', { name: 'Pendiente #2' })).toBeVisible()
+    expect(circle('#2 Dos')).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Listo' }))
+
+    circle('#2 Dos').focus()
+    await userEvent.keyboard('{Delete}')
+    expect(screen.queryByRole('checkbox', { name: '#2 Dos' })).toBeNull()
+    expect(circle('#3 Tres')).toHaveFocus()
+    expect(screen.getByText('Borrado')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }))
+    expect(await screen.findByRole('checkbox', { name: '#2 Dos' })).toHaveFocus()
+
+    await userEvent.keyboard('{Backspace}')
+    expect(screen.queryByRole('checkbox', { name: '#2 Dos' })).toBeNull()
+  })
+
+  it('writes in «Añadir…» with / or N, and never takes a key while typing', async () => {
+    renderBoard([makeTask(1, 'Uno')])
+    await screen.findByRole('checkbox', { name: '#1 Uno' })
+    await userEvent.keyboard('/')
+    expect(addField()).toHaveFocus()
+    expect(addField()).toHaveValue('')
+    await userEvent.keyboard('n?e')
+    expect(addField()).toHaveValue('n?e')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Buscar' }))
+    await userEvent.keyboard('N')
+    expect(screen.getByRole('searchbox', { name: 'Buscar' })).toHaveValue('N')
+  })
+
+  it('shows the shortcuts with ?, and in the menu when there is a mouse', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(any-pointer: fine)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    renderBoard([makeTask(1, 'Uno')])
+    await screen.findByRole('checkbox', { name: '#1 Uno' })
+    await userEvent.keyboard('?')
+    const help = await screen.findByRole('dialog', { name: 'Atajos de teclado' })
+    expect(within(help).getByText('Abrir la ficha')).toBeVisible()
+    await userEvent.click(within(help).getByRole('button', { name: 'Entendido' }))
+    expect(screen.queryByRole('dialog', { name: 'Atajos de teclado' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Menú' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Atajos de teclado' }))
+    expect(await screen.findByRole('dialog', { name: 'Atajos de teclado' })).toBeVisible()
+  })
+
+  it('leaves the shortcuts out of the menu on a touch screen', async () => {
+    renderBoard([makeTask(1, 'Uno')])
+    await screen.findByRole('checkbox', { name: '#1 Uno' })
+    await userEvent.click(screen.getByRole('button', { name: 'Menú' }))
+    expect(screen.getByRole('menuitem', { name: 'Ajustes' })).toBeVisible()
+    expect(screen.queryByRole('menuitem', { name: 'Atajos de teclado' })).toBeNull()
+  })
+})
+
 describe('without a connection', () => {
   it('says so, with how many changes wait, and «Enviando…» once it is back', async () => {
     let connected = false

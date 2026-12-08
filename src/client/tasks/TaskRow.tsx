@@ -68,14 +68,16 @@ export const TaskRow = memo(function TaskRow({
           data-title={task.id}
           onClick={() => onOpen(task)}
         >
-          {task.important ? (
-            <>
-              <span className={styles.star} role="img" aria-label="Importante">
-                ★
-              </span>{' '}
-            </>
-          ) : null}
-          {task.title}
+          <span className={styles.titleText}>
+            {task.important ? (
+              <>
+                <span className={styles.star} role="img" aria-label="Importante">
+                  ★
+                </span>{' '}
+              </>
+            ) : null}
+            {task.title}
+          </span>
         </button>
         {meta ? (
           <div className={styles.meta}>

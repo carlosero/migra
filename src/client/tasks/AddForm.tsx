@@ -1,16 +1,30 @@
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  type Ref,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { PlusIcon } from '../ui/icons'
 import styles from './Tasks.module.css'
 
 interface AddFormProps {
   /** Adds what was written; false if there was nothing to add (the text stays). */
   onAdd: (text: string) => boolean
+  /** The field, for the «/» and «N» shortcuts. */
+  fieldRef?: Ref<HTMLTextAreaElement | null>
 }
 
 /** «Añadir…»: one task per line. Intro adds; Mayús+Intro starts another line. */
-export function AddForm({ onAdd }: AddFormProps) {
+export function AddForm({ onAdd, fieldRef }: AddFormProps) {
   const [text, setText] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
+  useImperativeHandle<HTMLTextAreaElement | null, HTMLTextAreaElement | null>(
+    fieldRef,
+    () => field.current,
+    [],
+  )
 
   // The field grows with what is written, up to its max-height.
   useLayoutEffect(() => {

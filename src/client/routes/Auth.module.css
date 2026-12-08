@@ -108,5 +108,7 @@
 }
 
 .alternative a {
+  /* A 44 px target; an inline box's padding leaves the line as it is. */
+  padding-block: 13px;
   font-weight: 650;
 }

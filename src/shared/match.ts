@@ -27,6 +27,52 @@ function choose(matches: Task[], prefer?: (task: Task) => boolean): TaskMatch {
   return { kind: 'ambiguous', candidates: preferred.length > 1 ? preferred : matches }
 }
 
+/** A task with the key and the words of its title. */
+interface Titled {
+  task: Task
+  key: string
+  words: ReadonlySet<string>
+}
+
+/**
+ * The references among some tasks. The keys of the titles are worked out once,
+ * the first time a title is needed, and not again for each reference: with
+ * 2000 tasks and 50 references, that is the difference between milliseconds
+ * and seconds inside the household's lock.
+ */
+function matcher(tasks: readonly Task[]) {
+  let titled: Titled[] | undefined
+  const titles = (): Titled[] => {
+    titled ??= tasks.map((task) => {
+      const key = titleKey(task.title)
+      return { task, key, words: new Set(key.split(' ')) }
+    })
+    return titled
+  }
+  return (ref: string, prefer?: (task: Task) => boolean): TaskMatch => {
+    const text = ref.trim()
+    const number = TASK_NUMBER.exec(text)
+    if (number) {
+      const task = tasks.find((candidate) => candidate.number === Number(number[1]))
+      return task ? { kind: 'found', task } : { kind: 'not_found' }
+    }
+    const key = titleKey(text)
+    if (!key) return { kind: 'not_found' }
+    const same = titles().filter((one) => one.key === key)
+    if (same.length > 0)
+      return choose(
+        same.map((one) => one.task),
+        prefer,
+      )
+    const words = key.split(' ')
+    const containing = titles().filter((one) => words.every((word) => one.words.has(word)))
+    return choose(
+      containing.map((one) => one.task),
+      prefer,
+    )
+  }
+}
+
 /**
  * The task a reference means. `12` or `#12` is the number. Otherwise the same
  * title (by `titleKey`: capitals, accents and signs aside); if none, the ones
@@ -39,22 +85,7 @@ export function findTask(
   ref: string,
   prefer?: (task: Task) => boolean,
 ): TaskMatch {
-  const text = ref.trim()
-  const number = TASK_NUMBER.exec(text)
-  if (number) {
-    const task = tasks.find((candidate) => candidate.number === Number(number[1]))
-    return task ? { kind: 'found', task } : { kind: 'not_found' }
-  }
-  const key = titleKey(text)
-  if (!key) return { kind: 'not_found' }
-  const same = tasks.filter((task) => titleKey(task.title) === key)
-  if (same.length > 0) return choose(same, prefer)
-  const words = key.split(' ')
-  const containing = tasks.filter((task) => {
-    const own = new Set(titleKey(task.title).split(' '))
-    return words.every((word) => own.has(word))
-  })
-  return choose(containing, prefer)
+  return matcher(tasks)(ref, prefer)
 }
 
 /** A reference that did not point to exactly one task. */
@@ -73,10 +104,11 @@ export function findTasks(
   refs: readonly string[],
   prefer?: (task: Task) => boolean,
 ): { found: Task[]; unresolved: Unresolved[] } {
+  const find = matcher(tasks)
   const found = new Map<string, Task>()
   const unresolved: Unresolved[] = []
   for (const ref of refs) {
-    const match = findTask(tasks, ref, prefer)
+    const match = find(ref, prefer)
     if (match.kind === 'found') found.set(match.task.id, match.task)
     else unresolved.push({ ref: ref.trim(), match })
   }
@@ -105,21 +137,34 @@ export function findTopic(text: string): TopicId | null {
 }
 
 /**
- * Whether a task is what was searched, without capitals, accents or signs:
+ * The search of the app and of list_tasks, read once for all the tasks:
+ * whether a task is what was searched, without capitals, accents or signs.
  * «#12» is its number; «#urg», a label that starts so; anything else, every
  * word in its title, notes or labels («12» also finds #12).
  */
-export function matchesQuery(task: Task, query: string): boolean {
+export function queryMatcher(query: string): (task: Task) => boolean {
   const text = query.trim()
   const number = /^#(\d+)$/.exec(text)
-  if (number) return task.number === Number(number[1])
+  if (number) {
+    const wanted = Number(number[1])
+    return (task) => task.number === wanted
+  }
   if (text.startsWith('#')) {
     const key = labelKey(text.replace(/^#+/, ''))
-    return key === '' || task.labels.some((label) => labelKey(label).startsWith(key))
+    if (key === '') return () => true
+    return (task) => task.labels.some((label) => labelKey(label).startsWith(key))
   }
   const words = plainText(text).split(' ').filter(Boolean)
-  if (words.length === 0) return true
-  if (/^\d+$/.test(text) && task.number === Number(text)) return true
-  const haystack = plainText([task.title, task.notes, ...task.labels].join(' '))
-  return words.every((word) => haystack.includes(word))
+  if (words.length === 0) return () => true
+  const bare = /^\d+$/.test(text) ? Number(text) : null
+  return (task) => {
+    if (bare !== null && task.number === bare) return true
+    const haystack = plainText([task.title, task.notes, ...task.labels].join(' '))
+    return words.every((word) => haystack.includes(word))
+  }
+}
+
+/** Whether one task is what was searched (see queryMatcher). */
+export function matchesQuery(task: Task, query: string): boolean {
+  return queryMatcher(query)(task)
 }

@@ -143,11 +143,6 @@ export interface AuthLimiters {
    * for 15 minutes (to see an invitation, join or sign up with one).
    */
   invitesByIp: RateLimiter
-  /**
-   * Credentials /mcp refused from one IP: 60 in 10 minutes and, for 10
-   * minutes, the refused ones from there get 429. A valid one always gets in.
-   */
-  mcpFailedByIp: RateLimiter
 }
 
 export function defaultAuthLimiters(): AuthLimiters {
@@ -156,6 +151,5 @@ export function defaultAuthLimiters(): AuthLimiters {
     loginByAccount: new RateLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
     signupByIp: new RateLimiter({ max: 5, windowMs: 60 * MINUTE, blockMs: 60 * MINUTE }),
     invitesByIp: new RateLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE }),
-    mcpFailedByIp: new RateLimiter({ max: 60, windowMs: 10 * MINUTE, blockMs: 10 * MINUTE }),
   }
 }

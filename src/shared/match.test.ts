@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findTask, findTasks, findTopic, matchesQuery, type TaskMatch } from './match'
+import { findTask, findTasks, findTopic, matchesQuery, queryMatcher, type TaskMatch } from './match'
 import type { Task } from './task'
 
 function task(number: number, title: string, fields: Partial<Task> = {}): Task {
@@ -153,6 +153,20 @@ describe('matchesQuery: the search of the app and of list_tasks', () => {
     ['#casa', false],
   ])('«%s» → %s', (query, expected) => {
     expect(matchesQuery(notes, query)).toBe(expected)
+  })
+
+  it('does not take a task still without a number for a bare number', () => {
+    const fresh = task(0, 'Llamar al banco 7 veces', { number: null })
+    expect(matchesQuery(fresh, '5')).toBe(false)
+    expect(matchesQuery(fresh, '7')).toBe(true)
+    expect(matchesQuery(fresh, '#7')).toBe(false)
+  })
+
+  it('reads the query once for a whole list', () => {
+    const list = [notes, task(6, 'Vender el carro', { labels: ['urgente'] }), task(7, 'Salud')]
+    expect(list.filter(queryMatcher('salud')).map((one) => one.number)).toEqual([5, 7])
+    expect(list.filter(queryMatcher('#urg')).map((one) => one.number)).toEqual([5, 6])
+    expect(list.filter(queryMatcher('  ')).map((one) => one.number)).toEqual([5, 6, 7])
   })
 })
 

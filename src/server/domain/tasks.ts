@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { cleanLabels, uniqueLabels } from '../../shared/labels'
+import {
+  cleanLabels,
+  cleanLabelsWith,
+  labelForms,
+  labelKey,
+  uniqueLabels,
+} from '../../shared/labels'
 import { findTasks, type Unresolved } from '../../shared/match'
 import {
   type AddResult,
@@ -321,7 +327,8 @@ export class Tasks {
         const now = this.timestamp()
         const results: AddResult[] = []
         // «aca» and «ACÁ» take the form the household already uses.
-        let known = await labelsOf(tx, householdId)
+        // Worked out once: per task it would cost as much as all of them.
+        const known = labelForms(await labelsOf(tx, householdId))
 
         for (const entry of entries) {
           let id = entry.id
@@ -342,8 +349,11 @@ export class Tasks {
           }
 
           if (count >= MAX_TASKS_PER_HOUSEHOLD) throw new TooManyTasksError()
-          const labels = cleanLabels(entry.labels ?? [], known)
-          known = uniqueLabels([...known, ...labels])
+          const labels = cleanLabelsWith(entry.labels ?? [], known)
+          for (const label of labels) {
+            const key = labelKey(label)
+            if (!known.has(key)) known.set(key, label)
+          }
           const task = await writeTask(
             tx,
             `INSERT INTO tasks (id, household_id, number, title, title_key, topic, notes, due_date,
@@ -487,8 +497,9 @@ export class Tasks {
   /**
    * Deletes (softly, as «Borrar» in the app) the tasks named by number or
    * title, as one change: all of them have to be found, or nothing changes.
-   * Among several with the same name, the pending one. Null if the
-   * household is gone.
+   * A name that fits several is ambiguous, even if only one is pending: what
+   * is deleted from here cannot be undone in the app. Null if the household
+   * is gone.
    */
   async removeByRef(
     householdId: string,
@@ -498,7 +509,7 @@ export class Tasks {
       householdId,
       async (tx): Promise<Change<Omit<RemovedByRef, 'revision'> | NotAllFound>> => {
         const all = await tasksOf(tx, householdId)
-        const { found, unresolved } = findTasks(all, refs, (task) => task.doneAt === null)
+        const { found, unresolved } = findTasks(all, refs)
         if (unresolved.length > 0) {
           return { changed: false, value: { kind: 'unresolved', unresolved } }
         }

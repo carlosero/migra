@@ -147,8 +147,12 @@ describe('the MCP, with a client of the SDK', () => {
     for (const name of ['get_overview', 'list_tasks', 'get_task']) {
       expect(hint(name)?.readOnlyHint).toBe(true)
     }
+    // What cannot be undone asks first in the clients that look at this.
     expect(hint('remove_tasks')?.destructiveHint).toBe(true)
+    expect(hint('update_task')?.destructiveHint).toBe(true)
+    expect(hint('update_move')?.destructiveHint).toBe(true)
     expect(hint('add_tasks')?.destructiveHint).toBe(false)
+    expect(hint('complete_tasks')?.destructiveHint).toBe(false)
   })
 
   it('writes down tasks, with their number and topic, and the app sees them', async () => {
@@ -292,6 +296,32 @@ describe('the MCP, with a client of the SDK', () => {
     )
     expect(said).toContain('Importantes (2)')
     expect(said).toContain('Etiquetas en uso (pendientes con cada una): acá 2')
+  })
+
+  it('names the 30 labels most used in the overview, and says how many more', async () => {
+    const { app, ana } = await setup()
+    const { call } = await connect(app, { 'x-api-key': ana.token })
+    const tasks = Array.from({ length: 7 }, (_, i) => ({
+      title: `Pendiente ${i + 1}`,
+      topic: 'Otros',
+      labels: Array.from({ length: 5 }, (_, j) => `e${i * 5 + j + 1}`),
+    }))
+    await call('add_tasks', {
+      tasks: [...tasks, { title: 'Otro', topic: 'Otros', labels: ['e35'] }],
+    })
+
+    const overview = await call('get_overview')
+    const labels = overview.structuredContent?.labels as { label: string; pending: number }[]
+    expect(labels).toHaveLength(30)
+    expect(labels.slice(0, 3)).toEqual([
+      { label: 'e35', pending: 2 },
+      { label: 'e1', pending: 1 },
+      { label: 'e2', pending: 1 },
+    ])
+    expect(text(overview)).toContain(
+      'Etiquetas en uso (pendientes con cada una): e35 2, e1 1, e2 1, ',
+    )
+    expect(text(overview)).toContain('e29 1 (y 5 más: list_tasks con label)')
   })
 
   it('says what is missing in the overview of an empty household', async () => {
@@ -600,6 +630,24 @@ describe('the MCP, with a client of the SDK', () => {
     expect(text(await call('get_task', { task: '2' }))).toContain('«2» no aparece.')
   })
 
+  it('asks for the number to delete when a title fits a pending and a done one', async () => {
+    const { app, ana } = await setup()
+    const { call } = await connect(app, { 'x-api-key': ana.token })
+    await call('add_tasks', { tasks: [{ title: 'Comprar los pasajes', topic: 'Viaje' }] })
+    await call('complete_tasks', { tasks: ['1'] })
+    await call('add_tasks', { tasks: [{ title: 'Comprar los pasajes', topic: 'Viaje' }] })
+
+    const ambiguous = await call('remove_tasks', { tasks: ['comprar los pasajes'] })
+    expect(ambiguous.isError).toBe(true)
+    expect(text(ambiguous)).toContain(
+      '«comprar los pasajes» coincide con varios: #1 Comprar los pasajes, #2 Comprar los pasajes.',
+    )
+    expect((await ana.household()).tasks).toHaveLength(2)
+    expect(text(await call('remove_tasks', { tasks: ['#2'] }))).toBe(
+      'Borrado: #2 Comprar los pasajes',
+    )
+  })
+
   it('sets the move: its date, and «Sobre la mudanza» replaced or added to', async () => {
     const test = await setup()
     const { app, ana } = test
@@ -793,26 +841,50 @@ describe('who can talk to /mcp', () => {
     expect(tools).toHaveLength(8)
   })
 
-  it('answers 429 to the refused credentials of an IP after 60 in 10 minutes, never to valid ones', async () => {
-    const { app, ana, clock } = await setup()
-    const from = (ip: string, token: string) =>
-      post(app, { 'cf-connecting-ip': ip, 'x-api-key': token })
-    const invented = `mpat_${'B'.repeat(43)}`
-    for (let i = 0; i < 60; i++) expect((await from('203.0.113.7', invented)).status).toBe(401)
+  it('takes one message per request: a batch does nothing', async () => {
+    const { app, ana } = await setup()
+    const add = (id: number) => ({
+      jsonrpc: '2.0',
+      id,
+      method: 'tools/call',
+      params: {
+        name: 'add_tasks',
+        arguments: { tasks: [{ title: `Pendiente ${id}`, topic: 'Otros' }] },
+      },
+    })
+    const headers = { 'x-api-key': ana.token, 'mcp-protocol-version': '2025-06-18' }
+    const res = await post(app, headers, [add(1), add(2)])
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ jsonrpc: '2.0', id: null, error: { code: -32600 } })
+    expect((await ana.household()).tasks).toEqual([])
+  })
 
-    const blocked = await from('203.0.113.7', invented)
-    expect(blocked.status).toBe(429)
-    expect(blocked.headers.get('retry-after')).toBe('600')
-    expect(await blocked.json()).toMatchObject({ code: 'too_many_requests' })
-    // A valid token always gets in: Claude's apps share their IPs, and a block
-    // would lock out everyone behind one.
-    expect((await from('203.0.113.7', ana.token)).status).toBe(200)
-    expect((await from('198.51.100.4', invented)).status).toBe(401)
-    // Without a credential there is nothing to refuse: it still learns where the OAuth is.
-    expect((await post(app, { 'cf-connecting-ip': '203.0.113.7' })).status).toBe(401)
+  it('refuses a body that is not JSON, is too large or does not say it is JSON', async () => {
+    const { app, ana } = await setup()
+    const send = (body: string, type = 'application/json') =>
+      app.request('http://localhost/mcp', {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          'content-type': type,
+          accept: 'application/json, text/event-stream',
+          'x-api-key': ana.token,
+        },
+        body,
+      })
+    const broken = await send('{"jsonrpc":')
+    expect(broken.status).toBe(400)
+    expect(await broken.json()).toMatchObject({ error: { code: -32700 } })
 
-    clock.now += 10 * 60_000
-    expect((await from('203.0.113.7', invented)).status).toBe(401)
+    const padding = 'x'.repeat(300 * 1024)
+    const big = await send(
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { padding } }),
+    )
+    expect(big.status).toBe(413)
+    expect(await big.json()).toMatchObject({ code: 'too_large' })
+
+    const ping = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+    expect((await send(ping, 'text/plain')).status).toBe(415)
   })
 
   it('lets each account make 60 requests at once, then one per second', async () => {

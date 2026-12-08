@@ -128,7 +128,6 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       tasks,
       tokens,
       limiter: deps.mcpLimiter ?? new TokenBuckets(MCP_RATE_LIMIT),
-      failedByIp: authDeps.limiters.mcpFailedByIp,
       now,
       maxBodyBytes: MAX_BODY_BYTES,
     }),

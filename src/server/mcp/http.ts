@@ -10,8 +10,6 @@ import type { Households } from '../domain/households'
 import type { Tasks } from '../domain/tasks'
 import type { PersonalTokens } from '../domain/tokens'
 import { describeError } from '../errors'
-import { ipLimitKey, type RateLimiter } from '../limits'
-import { clientIp } from '../routes/auth'
 import { presentedCredential, resolveCredential } from './credentials'
 import type { TokenBuckets } from './rateLimit'
 import { createMcpServer } from './server'
@@ -23,8 +21,6 @@ export interface McpDeps {
   tasks: Tasks
   tokens: PersonalTokens
   limiter: TokenBuckets
-  /** Refused credentials per IP: past the limit, a refused one gets 429 instead of 401. */
-  failedByIp: RateLimiter
   now: () => number
   /** Largest body read, in bytes. */
   maxBodyBytes: number
@@ -36,6 +32,41 @@ const ACCOUNT = 'migra.account'
 function tooManyRequests(c: Context, retryAfterSeconds: number, error: string) {
   c.header('Retry-After', String(retryAfterSeconds))
   return c.json<ApiErrorBody>({ error, code: 'too_many_requests', retryAfterSeconds }, 429)
+}
+
+const TOO_LARGE = Symbol('too large')
+const NOT_JSON = Symbol('not JSON')
+
+/** The body as JSON, read as it arrives and no further than `max` bytes. */
+async function readJson(
+  request: Request,
+  max: number,
+): Promise<unknown | typeof TOO_LARGE | typeof NOT_JSON> {
+  if (Number(request.headers.get('content-length')) > max) return TOO_LARGE
+  if (!request.body) return NOT_JSON
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) {
+      await reader.cancel()
+      return TOO_LARGE
+    }
+    chunks.push(value)
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)))
+  } catch {
+    return NOT_JSON
+  }
+}
+
+/** A JSON-RPC error about the request itself (it has no id to answer to). */
+function protocolError(c: Context, code: number, message: string) {
+  return c.json({ jsonrpc: '2.0', id: null, error: { code, message } }, 400)
 }
 
 /** What the SDK reports when it turns down a subscriptions/listen (see maxSubscriptions). */
@@ -51,8 +82,9 @@ function accountOf(authInfo: AuthInfo | undefined): SessionUser {
 
 /**
  * POST /mcp: Streamable HTTP without state. Each request checks the host, the
- * method, the credential and the limit of its account, and only then gets a
- * server of its own with the tools of that account's household.
+ * method, the credential, the limit of its account and its body (one message,
+ * not a batch), and only then gets a server of its own with the tools of that
+ * account's household.
  */
 export function mcpRoutes(deps: McpDeps): Hono {
   const app = new Hono()
@@ -69,6 +101,7 @@ export function mcpRoutes(deps: McpDeps): Hono {
         now: deps.now,
       }),
     {
+      // The route reads the body itself (see readJson); this bounds the rest.
       maxRequestBodySize: deps.maxBodyBytes,
       // Nothing is ever published here (the tools never change, and the
       // server says so in its capabilities), so a subscriptions/listen stream
@@ -98,26 +131,11 @@ export function mcpRoutes(deps: McpDeps): Hono {
       )
     }
 
+    // No limit by IP for the refused ones: tokens of 256 bits cannot be
+    // guessed, and a 429 there would keep an app whose access token expired
+    // from learning that it has to renew it (it does on the 401 below).
     const credential = presentedCredential(c.req.raw.headers)
-    let user: SessionUser | null = null
-    if (credential) {
-      // A valid credential always gets in, even from a blocked IP: Claude's
-      // apps share their way out, and one blocked IP would lock out everyone
-      // behind it. Only refused credentials count, and only they are refused.
-      user = await resolveCredential(credential, deps)
-      if (!user) {
-        const ip = ipLimitKey(clientIp(c))
-        const blocked = deps.failedByIp.check(ip, deps.now())
-        if (!blocked.allowed) {
-          return tooManyRequests(
-            c,
-            blocked.retryAfterSeconds,
-            'Demasiados intentos con credenciales que no valen. Espera unos minutos.',
-          )
-        }
-        deps.failedByIp.hit(ip, deps.now())
-      }
-    }
+    const user: SessionUser | null = credential ? await resolveCredential(credential, deps) : null
     if (!user) {
       c.header(
         'WWW-Authenticate',
@@ -144,13 +162,27 @@ export function mcpRoutes(deps: McpDeps): Hono {
       )
     }
 
+    const body = await readJson(c.req.raw, deps.maxBodyBytes)
+    if (body === TOO_LARGE) {
+      return c.json<ApiErrorBody>(
+        { error: 'El contenido es demasiado grande.', code: 'too_large' },
+        413,
+      )
+    }
+    if (body === NOT_JSON) return protocolError(c, -32700, 'Parse error: se esperaba JSON.')
+    // One message per request: a batch would run up to 100 calls for one
+    // token of the limit (and the protocol dropped batches in 2025-06-18).
+    if (Array.isArray(body)) {
+      return protocolError(c, -32600, 'Invalid Request: un solo mensaje por petición, sin lotes.')
+    }
+
     const authInfo: AuthInfo = {
       token: 'verified',
       clientId: user.id,
       scopes: ['mcp'],
       extra: { [ACCOUNT]: user },
     }
-    return handler.fetch(c.req.raw, { authInfo })
+    return handler.fetch(c.req.raw, { authInfo, parsedBody: body })
   })
 
   return app

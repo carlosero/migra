@@ -33,7 +33,27 @@ export function uniqueLabels(labels: Iterable<string>): string[] {
  * apart from «???», so neither is kept.
  */
 export function cleanLabels(input: readonly string[], existing: readonly string[] = []): string[] {
-  const forms = new Map(uniqueLabels(existing).map((label) => [labelKey(label), label]))
+  return cleanLabelsWith(input, labelForms(existing))
+}
+
+/**
+ * The household's labels by their labelKey, in the form first written (as
+ * uniqueLabels). Built once, it serves cleanLabelsWith for many tasks.
+ */
+export function labelForms(labels: Iterable<string>): Map<string, string> {
+  const forms = new Map<string, string>()
+  for (const label of labels) {
+    const key = labelKey(label)
+    if (key !== '' && !forms.has(key)) forms.set(key, label)
+  }
+  return forms
+}
+
+/** cleanLabels, with the household's forms already worked out (see labelForms). */
+export function cleanLabelsWith(
+  input: readonly string[],
+  forms: ReadonlyMap<string, string>,
+): string[] {
   const seen = new Set<string>()
   const labels: string[] = []
   for (const written of input) {

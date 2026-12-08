@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanLabels, labelKey, uniqueLabels } from './labels'
+import { cleanLabels, cleanLabelsWith, labelForms, labelKey, uniqueLabels } from './labels'
 
 describe('labelKey', () => {
   it.each([
@@ -116,5 +116,22 @@ describe('cleanLabels', () => {
     cleanLabels(input, existing)
     expect(input).toEqual(['#Acá', 'urgente'])
     expect(existing).toEqual(['aca'])
+  })
+})
+
+describe('labelForms and cleanLabelsWith: the household\u2019s forms worked out once', () => {
+  it('keeps each label by its key, in the form first written', () => {
+    expect([...labelForms(['Acá', 'aca', 'Allá', '!!!', 'ALLA'])]).toEqual([
+      ['aca', 'Acá'],
+      ['alla', 'Allá'],
+    ])
+  })
+
+  it('cleans like cleanLabels', () => {
+    const existing = ['Acá', 'Allá', 'urgente']
+    const forms = labelForms(existing)
+    for (const input of [['aca', ' #ALLA ', 'nueva'], ['URGENTE', 'urgente'], [], ['!!!']]) {
+      expect(cleanLabelsWith(input, forms)).toEqual(cleanLabels(input, existing))
+    }
   })
 })

@@ -2,7 +2,7 @@
 
 import { type DateGroup, dateGroup } from '../../shared/dates'
 import { labelKey, uniqueLabels } from '../../shared/labels'
-import { matchesQuery } from '../../shared/match'
+import { matchesQuery, queryMatcher } from '../../shared/match'
 import { compareByDate, sortTasks } from '../../shared/order'
 import type { Task } from '../../shared/task'
 import { TOPICS, type TopicId } from '../../shared/topics'
@@ -71,10 +71,11 @@ export function isFiltering(filter: ListFilter): boolean {
 /** The tasks that have the label chosen and match the search. */
 export function filterTasks(tasks: readonly Task[], filter: ListFilter): Task[] {
   if (!isFiltering(filter)) return [...tasks]
+  const matches = queryMatcher(filter.query)
   return tasks.filter(
     (task) =>
       (filter.label === null || task.labels.some((label) => labelKey(label) === filter.label)) &&
-      matchesQuery(task, filter.query),
+      matches(task),
   )
 }
 

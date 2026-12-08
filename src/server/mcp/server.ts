@@ -5,8 +5,8 @@
 import { type CallToolResult, McpServer } from '@modelcontextprotocol/server'
 import { addDays, daysBetween, dueLabel, longDay, shortDay, todayIn } from '../../shared/dates'
 import { householdPatchSchema } from '../../shared/household'
-import { labelKey, uniqueLabels } from '../../shared/labels'
-import { findTask, findTopic, matchesQuery, type Unresolved } from '../../shared/match'
+import { labelKey } from '../../shared/labels'
+import { findTask, findTopic, queryMatcher, type Unresolved } from '../../shared/match'
 import { compareByDate, sortTasks } from '../../shared/order'
 import {
   addTasksBodySchema,
@@ -53,6 +53,8 @@ const LIST_MAX = 100
 const NOTES_PREVIEW = 160
 /** «Próximos 14 días». */
 const NEXT_DAYS = 14
+/** The labels get_overview names: the most used ones. */
+const OVERVIEW_LABELS_MAX = 30
 
 const TOPIC_NAMES = TOPICS.map((topic) => topic.label).join(', ')
 const DATE_FORMAT = 'AAAA-MM-DD'
@@ -132,6 +134,29 @@ function fullTask(task: Task): z.infer<typeof fullTaskOutput> {
     doneBy: task.doneBy,
     doneAt: task.doneAt,
   }
+}
+
+/**
+ * The household's labels, each in the form first written, with how many
+ * pending tasks carry it: the most used first (the oldest first among equals).
+ * One pass over the tasks, whatever the number of labels.
+ */
+function labelsInUse(tasks: readonly Task[]): { label: string; pending: number }[] {
+  const oldestFirst = [...tasks].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const counts = new Map<string, { label: string; pending: number }>()
+  for (const task of oldestFirst) {
+    const seen = new Set<string>()
+    for (const label of task.labels) {
+      const key = labelKey(label)
+      if (key === '' || seen.has(key)) continue
+      seen.add(key)
+      const count = counts.get(key) ?? { label, pending: 0 }
+      if (task.doneAt === null) count.pending += 1
+      counts.set(key, count)
+    }
+  }
+  // sort is stable: among equals, the order of first use stays.
+  return [...counts.values()].sort((a, b) => b.pending - a.pending)
 }
 
 // ---- Texts --------------------------------------------------------------------
@@ -347,15 +372,12 @@ export function createMcpServer(user: SessionUser, deps: ToolDeps): McpServer {
           pending: pending.filter((task) => task.topic === id).length,
           done: current.tasks.filter((task) => task.topic === id && task.doneAt !== null).length,
         }))
-        const oldestFirst = [...current.tasks].sort((a, b) =>
-          a.createdAt.localeCompare(b.createdAt),
-        )
-        const labels = uniqueLabels(oldestFirst.flatMap((task) => task.labels)).map((label) => ({
-          label,
-          pending: pending.filter((task) =>
-            task.labels.some((own) => labelKey(own) === labelKey(label)),
-          ).length,
-        }))
+        const labels = labelsInUse(current.tasks)
+        const shownLabels = labels.slice(0, OVERVIEW_LABELS_MAX)
+        const moreLabels =
+          labels.length > shownLabels.length
+            ? ` (y ${labels.length - shownLabels.length} más: list_tasks con label)`
+            : ''
 
         const block = (title: string, list: Task[]) => {
           if (list.length === 0) return `${title}: nada.`
@@ -385,7 +407,7 @@ export function createMcpServer(user: SessionUser, deps: ToolDeps): McpServer {
           block(`Próximos ${NEXT_DAYS} días`, next),
           block('Importantes', important),
           labels.length > 0
-            ? `Etiquetas en uso (pendientes con cada una): ${labels.map((l) => `${l.label} ${l.pending}`).join(', ')}`
+            ? `Etiquetas en uso (pendientes con cada una): ${shownLabels.map((l) => `${l.label} ${l.pending}`).join(', ')}${moreLabels}`
             : 'Etiquetas en uso: ninguna.',
         ].join('\n\n')
 
@@ -398,7 +420,7 @@ export function createMcpServer(user: SessionUser, deps: ToolDeps): McpServer {
           overdue: overdue.slice(0, OVERVIEW_LIST_MAX).map(shortTask),
           next14Days: next.slice(0, OVERVIEW_LIST_MAX).map(shortTask),
           important: important.slice(0, OVERVIEW_LIST_MAX).map(shortTask),
-          labels,
+          labels: shownLabels,
         })
       }),
   )
@@ -448,13 +470,14 @@ export function createMcpServer(user: SessionUser, deps: ToolDeps): McpServer {
         if (!current) return gone()
         const { now } = current
         const key = label === undefined ? '' : labelKey(label.replace(/^#+/, ''))
+        const matches = text === undefined ? undefined : queryMatcher(text)
 
         const chosen = current.tasks.filter(
           (task) =>
             (status === 'all' || (status === 'done') === (task.doneAt !== null)) &&
             (only === undefined || task.topic === only) &&
             (key === '' || task.labels.some((own) => labelKey(own) === key)) &&
-            (text === undefined || matchesQuery(task, text)) &&
+            (matches === undefined || matches(task)) &&
             (important === undefined || task.important === important) &&
             (until === undefined || (task.dueDate !== null && task.dueDate <= until)),
         )
@@ -666,7 +689,8 @@ export function createMcpServer(user: SessionUser, deps: ToolDeps): McpServer {
           .describe('Un párrafo que se añade al final de las notas.'),
       }),
       outputSchema: fullTaskOutput,
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      // It can replace the title, the notes or the labels: that is not undone.
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     async ({ task: ref, title, topic, dueDate, labels, important, notes, appendNotes }) =>
       guard('update_task', async () => {
@@ -823,7 +847,8 @@ export function createMcpServer(user: SessionUser, deps: ToolDeps): McpServer {
           .describe('Un párrafo que se añade al final de «Sobre la mudanza».'),
       }),
       outputSchema: z.object({ move: moveOutput }),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      // context replaces «Sobre la mudanza» whole, and null takes the date away.
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     async ({ moveDate, context, appendContext }) =>
       guard('update_move', async () => {

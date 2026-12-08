@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Router } from 'wouter'
@@ -8,7 +8,8 @@ import type { ConnectionInfo } from '../../shared/oauth'
 import type { PersonalTokenInfo } from '../../shared/tokens'
 import { usePwa } from '../pwa/state'
 import { useSession } from '../session'
-import { rememberedAccount } from '../storage'
+import { deviceStorage, rememberedAccount } from '../storage'
+import { saveBase } from '../tasks/outbox'
 import { useTasks } from '../tasks/store'
 import { type Handler, jsonResponse, mockApi } from '../test/fetch'
 import { fakeHouseholdServer } from '../test/householdServer'
@@ -341,6 +342,67 @@ describe('Ajustes › Hogar: nombre y zona horaria', () => {
     await user.click(within(household).getByRole('button', { name: 'Guardar la zona horaria' }))
     expect(await screen.findByText('Zona horaria guardada')).toBeInTheDocument()
     expect(server.state.household.timezone).toBe('America/Bogota')
+  })
+})
+
+describe('Ajustes con una copia vieja en el dispositivo', () => {
+  beforeEach(() => {
+    // Monday 7 December 2026 (only the date: timers stay real).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T12:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows what the server says once it arrives, and keeps what is being written', async () => {
+    // The copy kept on this device is from before someone else, or Claude, changed the household.
+    const now = fakeHouseholdServer().state
+    saveBase(deviceStorage(), ANA.id, {
+      revision: 0,
+      household: {
+        ...now.household,
+        name: 'Casa de antes',
+        timezone: 'Europe/Madrid',
+        moveDate: '2027-01-15',
+        context: 'Lo de antes.',
+      },
+      members: now.members,
+      tasks: [],
+    })
+    const { user, household, server } = setup()
+    const move = screen.getByRole('region', { name: 'La mudanza' })
+    const context = within(move).getByLabelText('Sobre la mudanza')
+    const date = within(move).getByLabelText('Fecha')
+    const name = within(household).getByLabelText('Nombre del hogar')
+    const zone = within(household).getByLabelText('Zona horaria')
+    // At once, the copy on the device…
+    expect(context).toHaveValue('Lo de antes.')
+    expect(name).toHaveValue('Casa de antes')
+
+    // …and, by itself, what the server says, with nothing to save.
+    await waitFor(() => expect(context).toHaveValue(''))
+    expect(date).toHaveValue('')
+    expect(name).toHaveValue('Nuestra mudanza')
+    expect(zone).toHaveValue('UTC')
+    for (const button of ['Guardar «Sobre la mudanza»', 'Guardar el nombre del hogar']) {
+      expect(screen.getByRole('button', { name: button })).toBeDisabled()
+    }
+
+    // Claude changes the move while «Sobre la mudanza» is being written: that
+    // stays as it is, and the date, untouched here, follows.
+    await user.type(context, 'Lo que escribo')
+    server.state.household = {
+      ...server.state.household,
+      context: 'De acá a allá.',
+      moveDate: '2027-03-01',
+    }
+    server.state.revision++
+    await act(() => useTasks.getState().load())
+    expect(date).toHaveValue('2027-03-01')
+    expect(context).toHaveValue('Lo que escribo')
+    expect(screen.getByRole('button', { name: 'Guardar «Sobre la mudanza»' })).toBeEnabled()
   })
 })
 

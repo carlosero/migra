@@ -8,10 +8,11 @@ import fieldStyles from '../ui/TextField.module.css'
 import { showToast } from '../ui/toast'
 import { settingsErrorMessage } from './Account'
 import { saveHousehold } from './Move'
+import { useServerValue } from './serverValue'
 
 /** «Nombre»: how the household is called, for everyone in it. */
 export function HouseholdNameForm({ current }: { current: string }) {
-  const [name, setName] = useState(current)
+  const [name, setName] = useServerValue(current, collapse)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const clean = collapse(name)
@@ -72,7 +73,7 @@ function timeZones(current: string): string[] {
 /** «Zona horaria»: where «Hoy» and «Atrasado» are counted, the same for everyone. */
 export function TimeZoneForm({ current }: { current: string }) {
   const id = useId()
-  const [zone, setZone] = useState(current)
+  const [zone, setZone] = useServerValue(current)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const zones = useMemo(() => timeZones(current), [current])

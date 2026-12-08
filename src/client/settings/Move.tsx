@@ -9,6 +9,7 @@ import { Button } from '../ui/Button'
 import { TextAreaField, TextField } from '../ui/TextField'
 import { showToast } from '../ui/toast'
 import { settingsErrorMessage } from './Account'
+import { useServerValue } from './serverValue'
 
 /** Saves a change of the household, and brings the copy on this device up to date. */
 export async function saveHousehold(patch: HouseholdPatchInput): Promise<void> {
@@ -25,7 +26,7 @@ export function moveDateHint(moveDate: string, today: string): string {
 
 /** «Fecha»: the day of the move, which the list counts down to. */
 function MoveDateForm({ current, today }: { current: string | null; today: string }) {
-  const [value, setValue] = useState(current ?? '')
+  const [value, setValue] = useServerValue(current ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const changed = value !== (current ?? '')
@@ -90,7 +91,7 @@ function MoveDateForm({ current, today }: { current: string | null; today: strin
 
 /** «Sobre la mudanza»: what Claude reads first. */
 function ContextForm({ current }: { current: string }) {
-  const [value, setValue] = useState(current)
+  const [value, setValue] = useServerValue(current, (text) => text.trim())
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const changed = value.trim() !== current

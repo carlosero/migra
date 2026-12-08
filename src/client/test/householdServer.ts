@@ -7,6 +7,7 @@ import {
 import { cleanLabels } from '../../shared/labels'
 import type { NewTaskInput, Task, TaskPatchInput } from '../../shared/task'
 import { titleKey } from '../../shared/text'
+import { createTokenBodySchema, type PersonalTokenInfo } from '../../shared/tokens'
 import { classify } from '../../shared/topics/classify'
 import { applyOp, titleTaken } from '../tasks/ops'
 import { householdLabels } from '../tasks/views'
@@ -60,9 +61,11 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
     } as Household,
     members: [{ id: 'cuenta-de-ana', name: 'Ana' }],
     inviteCode: 'invitacion-0001x',
+    tokens: [] as PersonalTokenInfo[],
   }
   let ids = 0
   let codes = 1
+  let tokenIds = 0
 
   const snapshot = (): HouseholdSnapshot => ({
     revision: state.revision,
@@ -100,6 +103,30 @@ export function fakeHouseholdServer(tasks: Task[] = [], me = 'Ana') {
     'POST /api/household/invite': () => {
       state.inviteCode = `invitacion-${String(++codes).padStart(4, '0')}x`
       return jsonResponse({ code: state.inviteCode })
+    },
+    'GET /api/tokens': () => jsonResponse({ tokens: state.tokens }),
+    'POST /api/tokens': (init) => {
+      const parsed = createTokenBodySchema.safeParse(body(init))
+      if (!parsed.success) {
+        const error = parsed.error.issues[0]?.message ?? 'No vale.'
+        return jsonResponse({ error, code: 'bad_request', details: [error] }, 400)
+      }
+      const info: PersonalTokenInfo = {
+        id: `token-${++tokenIds}`,
+        name: parsed.data.name,
+        createdAt: new Date().toISOString(),
+        lastUsedAt: null,
+      }
+      state.tokens = [info, ...state.tokens]
+      return jsonResponse({ ...info, token: `mpat_${String(tokenIds).padStart(43, 'x')}` }, 201)
+    },
+    'DELETE /api/tokens/:id': (_init, url) => {
+      const id = segments(url)[3] ?? ''
+      if (!state.tokens.some((token) => token.id === id)) {
+        return jsonResponse({ error: 'Ese token ya no existe.', code: 'not_found' }, 404)
+      }
+      state.tokens = state.tokens.filter((token) => token.id !== id)
+      return new Response(null, { status: 204 })
     },
     'POST /api/tasks': (init) => {
       const { tasks: entries } = body(init) as { tasks: NewTaskInput[] }

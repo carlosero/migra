@@ -18,6 +18,7 @@ import type {
   TaskPatchInput,
   TaskResponse,
 } from '../shared/task'
+import type { CreatedTokenResponse, TokensResponse } from '../shared/tokens'
 
 /** An API failure with a message that can be shown to the user as is. */
 export class ApiError extends Error {
@@ -153,6 +154,13 @@ export const invitesApi = {
   /** Whose household it is, and what it would do with this session. */
   view: (code: string) => request<InviteInfo>('GET', invitePath(code)),
   join: (code: string) => request<JoinResponse>('POST', `${invitePath(code)}/join`),
+}
+
+export const tokensApi = {
+  list: () => request<TokensResponse>('GET', '/tokens'),
+  /** The answer carries the token itself: the only time it is seen. */
+  create: (name: string) => request<CreatedTokenResponse>('POST', '/tokens', { name }),
+  revoke: (id: string) => request<void>('DELETE', `/tokens/${encodeURIComponent(id)}`),
 }
 
 const taskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`

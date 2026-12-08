@@ -34,12 +34,12 @@ En `dependencies` solo va lo que el servidor necesita en producción (Hono, `@ho
 src/
   shared/          modelo y esquemas Zod (task.ts, household.ts, account.ts, api.ts, tokens.ts, oauth.ts),
                    text.ts (collapse, titleKey…), dates.ts (hoy en una zona, «Atrasado», grupos, cuenta atrás),
-                   entry.ts (splitEntries, parseEntry), labels.ts (labelKey, cleanLabels), match.ts (findTask, findTopic: lo que nombra el MCP), order.ts
+                   entry.ts (splitEntries, parseEntry), labels.ts (labelKey, cleanLabels), match.ts (findTask, findTasks, findTopic: lo que nombra el MCP; matchesQuery: la búsqueda de la app y de list_tasks), order.ts
     topics/        TOPICS, dictionary.ts, classify.ts
   server/          index.ts (arranque), app.ts (Hono), config.ts, sql.ts, migrations.ts, security.ts, https.ts, static.ts, limits.ts
     domain/        accounts.ts, households.ts, tasks.ts, tokens.ts, oauth.ts: la única capa que toca la base
     routes/        auth, household (el hogar, sus ajustes y la invitación), invites (ver y unirse), tasks, tokens, connections, oauth; request.ts
-    mcp/           server.ts (herramientas), format.ts (lo que leen el modelo y structuredContent), http.ts (POST /mcp: host, credencial y límite), credentials.ts, rateLimit.ts
+    mcp/           server.ts (las herramientas: el texto para el modelo y structuredContent), http.ts (POST /mcp: host, credencial y límite), credentials.ts, rateLimit.ts
     oauth/         metadata.ts, clients.ts, authorize.ts, grants.ts, tokens.ts
   client/
     main.tsx, App.tsx, api.ts, session.ts, storage.ts (lo que guarda el dispositivo)
@@ -120,7 +120,7 @@ interface HouseholdSnapshot {
 - `labelKey(label)`: lo mismo, y además sin espacios («Para llevar» = «parallevar»). `cleanLabels(input, existing)`: quita el `#` del principio y los espacios de sobra, deja fuera las vacías y las repetidas, usa la forma de una etiqueta que ya existe en el hogar con la misma clave y se queda con las 5 primeras. `uniqueLabels(labels)`: cada una una vez, con la primera forma (las del hogar, de sus pendientes y hechos por orden de llegada).
 - Fechas (`dates.ts`): `todayIn(timeZone, now)` con `Intl.DateTimeFormat`; `addDays`, `daysBetween` y el día de la semana con `Date.UTC` (sin zona: los días no tienen hora); `dueLabel(due, today)` («Hoy», «Mañana», «vie 11 dic», «vie 14 ene 2028» a más de 183 días, «Atrasado · 5 dic»); `dateGroup(due, today)` (`overdue`, `today`, `week` hasta el domingo, `later`, `none`); `countdown(moveDate, today)` («Faltan 84 días», «Falta 1 día», «Es hoy», o nada); `longDay(day)` («lun 1 mar 2027», en Ajustes); `shortDay(iso, timeZone)` («3 dic», para «Apuntado por Ana el 3 dic»). Una zona que no existe se trata como UTC.
 - `compareTasks` (`order.ts`): importantes primero; luego con fecha, la más cercana primero; luego por número (los que aún no tienen, al final, por orden de llegada). Lo hecho, por `doneAt`, lo más reciente primero. `compareByDate`, para «Por fecha»: por fecha (sin fecha, al final); a igual fecha, importantes primero; luego por número.
-- `findTask(tasks, ref, prefer)` (`match.ts`): `12` o `#12` es el número (y nada más). Si no, el mismo `titleKey`; si no, los que tienen todas las palabras del texto (por `titleKey`, en cualquier orden). Entre varios, se queda con los que cumplen `prefer` (por ejemplo, los pendientes al marcar como hecho); una sola coincidencia es esa, varias son ambiguas (no se elige ninguna y vuelven como candidatos). `findTopic(text)`: el id o la etiqueta, sin importar mayúsculas, acentos ni plurales («mascota», «Envios», `pets`).
+- `findTask(tasks, ref, prefer)` (`match.ts`): `12` o `#12` es el número (y nada más). Si no, el mismo `titleKey`; si no, los que tienen todas las palabras del texto (por `titleKey`, en cualquier orden). Entre varios, se queda con los que cumplen `prefer` (por ejemplo, los pendientes al marcar como hecho); una sola coincidencia es esa, varias son ambiguas (no se elige ninguna y vuelven como candidatos). `findTasks(tasks, refs, prefer)`: varios a la vez, cada uno una sola vez y en el orden nombrado, con los que no aparecen o son ambiguos aparte (para cambios de todo o nada). `findTopic(text)`: el id o la etiqueta, sin importar mayúsculas, acentos ni plurales («mascota», «Envios», `pets`). `matchesQuery(task, query)`: la búsqueda de la app, que es también el `text` de `list_tasks` (ver «Interfaz»).
 
 ### Reglas
 
@@ -191,8 +191,17 @@ CREATE TABLE tasks (
 CREATE UNIQUE INDEX tasks_pending_title ON tasks (household_id, title_key)
   WHERE done_at IS NULL AND deleted_at IS NULL;
 
--- Y, como en cualquier servidor OAuth: personal_tokens, oauth_clients, oauth_codes y oauth_tokens
--- (ver «MCP» y «OAuth 2.1»), siempre por cuenta y solo con hashes.
+CREATE TABLE personal_tokens (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id       uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  name          text NOT NULL,                    -- 1..60
+  token_hash    text NOT NULL UNIQUE,             -- SHA-256 de mpat_…
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  last_used_at  timestamptz                       -- como mucho, una vez por minuto
+);
+
+-- Y, como en cualquier servidor OAuth: oauth_clients, oauth_codes y oauth_tokens
+-- (ver «OAuth 2.1»), siempre por cuenta y solo con hashes.
 ```
 
 - `sql.ts` es la única puerta a la base: `query` (una sentencia con `$1…`), `exec`, `transaction` y `close`. En producción va sobre un `pg.Pool` (5 conexiones); en las pruebas, sobre PGlite.
@@ -284,8 +293,8 @@ En producción el servidor sirve también `dist/client`, con *fallback* a `index
 
   | Herramienta | Entrada | `structuredContent` |
   |---|---|---|
-  | `get_overview` | `{}` | `{ today, household: { name, timezone, members }, move: { date, daysLeft, context }, progress: { pending, done }, topics: [{ topic, pending, done }], overdue, next14Days, important, labels: [{ label, pending }] }` (las listas, como mucho 50) |
-  | `list_tasks` | `{ status?: 'pending' \| 'done' \| 'all', topic?, label?, text?, important?, dueBy? }` (por defecto `pending`) | `{ tasks: [… y notesPreview: las primeras 160 letras] }`, en el orden de la lista |
+  | `get_overview` | `{}` | `{ today, household: { name, timezone, members, you }, move: { date, daysLeft, context }, progress: { pending, done }, topics: [{ topic, pending, done }], overdue, next14Days, important, labels: [{ label, pending }] }` (las listas, como mucho 50) |
+  | `list_tasks` | `{ status?: 'pending' \| 'done' \| 'all', topic?, label?, text?, important?, dueBy? }` (por defecto `pending`) | `{ tasks: [… y notesPreview: las primeras 160 letras], total }`, en el orden de la lista: los pendientes por tema y lo hecho después, de lo último a lo primero; como mucho 100 (`total` cuenta todos los que cumplen el filtro) |
   | `get_task` | `{ task }` (número o parte del título) | el pendiente entero |
   | `add_tasks` | `{ tasks: [{ title, topic?, notes?, dueDate?, labels?, important? }] }` (1–50) | `{ results: [{ …pendiente, outcome: 'added' \| 'unchanged' }] }` |
   | `update_task` | `{ task, title?, topic?, dueDate?: fecha \| null, labels?, important?, notes?, appendNotes? }` | el pendiente cambiado |
@@ -328,7 +337,7 @@ En producción el servidor sirve también `dist/client`, con *fallback* a `index
 
 - **Atajos** (`tasks/shortcuts.ts`): un solo `keydown` en `document` mientras se ve la lista. `shortcutFor` (pura): `/` y `N` → «Añadir…», flechas → fila siguiente o anterior, `E` e Intro (sobre la fila) → ficha, Supr y ⌫ → borrar (con «Deshacer»), `?` → «Atajos de teclado». Espacio marca la casilla de la fila con el foco, como cualquier botón. No actúa con Ctrl, Cmd o Alt, mientras se compone una palabra, en un campo de texto, `textarea`, `select` o `contenteditable`, ni con un `dialog` o un menú abiertos.
 - **Foco**: al marcar o borrar con el teclado pasa a la fila siguiente; «Deshacer» lo lleva a lo que vuelve. Foco visible siempre (`:focus-visible`).
-- **Vistas** (`tasks/views.ts`, puro): `byTopic` y `byDate(tasks, today)` (solo lo pendiente, en los grupos de `dateGroup`, con `compareByDate`). `matchesQuery(task, query)`: `#12` es el número; `#urg`, las etiquetas que empiezan así (por `labelKey`); si no, todas las palabras (por `plainText`) en el título, las notas o las etiquetas, y un número solo también encuentra ese pendiente. `filterTasks(tasks, { query, label })` suma la etiqueta elegida (por su `labelKey`). Buscando, «Por tema» enseña lo hecho que coincide sin plegar y sin el progreso del tema; con un filtro, «Sin fecha» va abierto. Al añadir se quitan la búsqueda y el filtro, para ver lo añadido.
+- **Vistas** (`tasks/views.ts`, puro): `byTopic` y `byDate(tasks, today)` (solo lo pendiente, en los grupos de `dateGroup`, con `compareByDate`). `matchesQuery(task, query)` (en `shared/match.ts`, porque `list_tasks` busca igual): `#12` es el número; `#urg`, las etiquetas que empiezan así (por `labelKey`); si no, todas las palabras (por `plainText`) en el título, las notas o las etiquetas, y un número solo también encuentra ese pendiente. `filterTasks(tasks, { query, label })` suma la etiqueta elegida (por su `labelKey`). Buscando, «Por tema» enseña lo hecho que coincide sin plegar y sin el progreso del tema; con un filtro, «Sin fecha» va abierto. Al añadir se quitan la búsqueda y el filtro, para ver lo añadido.
 - **Anuncios**: una región `aria-live="polite"` dice lo añadido («Añadido a Mascotas: Comprar transportadoras»), lo marcado («#7 hecho»), lo que ya estaba, lo que vuelve con «Deshacer» y el filtro («Solo #urgente», «Sin filtro»). Lo de los avisos de abajo lo lee el `role="status"` del `Toaster`; los errores de carga, `role="alert"`.
 - **Pantallas pequeñas**: objetivos de al menos 44 px; campos con texto de 17 px; márgenes `env(safe-area-inset-*)`; `interactive-widget=resizes-content` y, para iOS, `ui/viewport.ts` (`visualViewport`) para que la ficha y los avisos queden sobre el teclado.
 - **Ordenador**: la lista y Ajustes miden como mucho `--content-width` (680 px); desde 600 px la ficha es un diálogo centrado.
@@ -381,7 +390,7 @@ En producción el servidor sirve también `dist/client`, con *fallback* a `index
 
 ## Pruebas
 
-- **Unitarias** (Vitest): `shared` con sus tablas (`classify`, `parseEntry`, `titleKey`, `labelKey`, `cleanLabels`, fechas, `compareTasks`, `compareByDate`, `findTask`, esquemas) y cliente (`tasks/ops`, `tasks/views` (por tema, por fecha, buscar y filtrar) y `tasks/store` contra un servidor falso: cambios optimistas, reintentos y esperas, descartes, 401, revisión y fusión con una nueva, «Deshacer», tema previsto; la copia y la cola guardadas; la sesión con la cuenta recordada).
+- **Unitarias** (Vitest): `shared` con sus tablas (`classify`, `parseEntry`, `titleKey`, `labelKey`, `cleanLabels`, fechas, `compareTasks`, `compareByDate`, `findTask`, `findTasks`, `matchesQuery`, `appendParagraph`, esquemas) y cliente (`tasks/ops`, `tasks/views` (por tema, por fecha, buscar y filtrar) y `tasks/store` contra un servidor falso: cambios optimistas, reintentos y esperas, descartes, 401, revisión y fusión con una nueva, «Deshacer», tema previsto; la copia y la cola guardadas; la sesión con la cuenta recordada).
 - **Servidor** (Vitest + `app.request()`): cada archivo migra una base PGlite una vez y cada prueba usa un clon. Cuentas y hogares (registro con y sin invitación, registro cerrado, unirse con hogar vacío y con hogar con cosas, lleno, código cambiado, límites, disparadores), pendientes (duplicados, números que no se reutilizan, borrar y deshacer, gana el último por campo, revisión y `ETag`, aislamiento entre hogares), el MCP (401, 403, 405, 429, cada herramienta con un cliente del SDK contra la app Hono, nombres por número, parciales, ambiguos o inexistentes) y OAuth (metadatos, registro, cada error de authorize, PKCE, código reutilizado, rotación, revocación, el orden de los bloqueos y el flujo completo).
 - **Componentes** (Testing Library + jsdom): formularios, campo de añadir, ficha, etiquetas y la pantalla de la lista contra un servidor en memoria (`src/client/test/householdServer.ts`), con sus atajos y anuncios; Ajustes (la cuenta y el hogar con su enlace) y la invitación en cada estado (sin sesión, crear cuenta o entrar y volver, unirse, ya dentro, hogar con cosas, lleno, enlace que no vale, sin red, demasiados intentos).
 - **De punta a punta** (Playwright, Chromium): contra el build de producción y el Postgres de `compose.yaml`, en una base `migra_e2e` que se borra y se crea en cada ejecución. El flujo completo (crear cuenta, apuntar varios con etiquetas y fechas, temas, ficha, marcar, buscar y filtrar, por fecha, sin conexión y de vuelta, salir), **dos personas en un hogar** (invitar, unirse, ver lo mismo y lo que hace la otra aparece solo), el **aislamiento entre hogares** (ni en pantalla ni por la API) el **MCP con un token personal** y las **carreras de las invitaciones** (`races.spec.ts`, por la API: diez a la vez por el último sitio, uniéndose y creando cuenta, y una cuenta que se une a dos hogares a la vez). También OAuth, PWA, sin conexión y axe. La misma suite pasa contra un contenedor de la imagen Docker con `E2E_BASE_URL`.

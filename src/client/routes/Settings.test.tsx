@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 import type { SessionUserInfo } from '../../shared/api'
+import type { PersonalTokenInfo } from '../../shared/tokens'
 import { useSession } from '../session'
 import { rememberedAccount } from '../storage'
 import { useTasks } from '../tasks/store'
@@ -22,9 +23,10 @@ const ANA: SessionUserInfo = {
 const session = useSession.getState()
 const offline = () => Promise.reject(new TypeError('Failed to fetch'))
 
-/** Ajustes, with the household server in memory and `extra` routes on top. */
-function setup(extra: Record<string, Handler> = {}) {
+/** Ajustes, with the household server in memory (and its `tokens`) and `extra` routes on top. */
+function setup(extra: Record<string, Handler> = {}, tokens: PersonalTokenInfo[] = []) {
   const server = fakeHouseholdServer()
+  server.state.tokens = tokens
   const api = mockApi({ ...server.routes, ...extra })
   const user = userEvent.setup()
   render(
@@ -51,6 +53,8 @@ afterEach(() => {
   useSession.setState(session, true)
   useToast.setState({ toast: null })
   vi.unstubAllGlobals()
+  // A clipboard that refused once must not refuse in the next test.
+  vi.restoreAllMocks()
 })
 
 describe('Ajustes › Tu cuenta', () => {
@@ -321,5 +325,179 @@ describe('Ajustes › Hogar: nombre y zona horaria', () => {
     await user.click(within(household).getByRole('button', { name: 'Guardar la zona horaria' }))
     expect(await screen.findByText('Zona horaria guardada')).toBeInTheDocument()
     expect(server.state.household.timezone).toBe('America/Bogota')
+  })
+})
+
+const HOUR = 60 * 60_000
+
+/** A token as the server lists it: made now and unused, unless `fields` says otherwise. */
+function token(name: string, fields: Partial<PersonalTokenInfo> = {}): PersonalTokenInfo {
+  return {
+    id: `id-${name.toLowerCase().replace(/\W+/g, '-')}`,
+    name,
+    createdAt: new Date().toISOString(),
+    lastUsedAt: null,
+    ...fields,
+  }
+}
+
+/** Opens «Crear un token», writes the name and sends it. */
+async function createToken(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('button', { name: 'Crear token' }))
+  const form = screen.getByRole('dialog', { name: 'Crear un token' })
+  await user.type(within(form).getByLabelText('Nombre'), name)
+  await user.click(within(form).getByRole('button', { name: 'Crear' }))
+  return form
+}
+
+describe('Ajustes › Tokens personales', () => {
+  it('comes after «La mudanza»', () => {
+    setup()
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Tu cuenta',
+      'Hogar',
+      'La mudanza',
+      'Tokens personales',
+    ])
+  })
+
+  it('lists each token with when it was made and last used, never the token', async () => {
+    setup({}, [
+      token('Claude Code (portátil)', {
+        lastUsedAt: new Date(Date.now() - 2 * HOUR).toISOString(),
+      }),
+      token('Servidor'),
+    ])
+    const tokens = screen.getByRole('region', { name: 'Tokens personales' })
+    const rows = within(
+      await within(tokens).findByRole('list', { name: 'Tus tokens' }),
+    ).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^Claude Code \(portátil\)Creado el \d+ \S+ · usado hace 2 hRevocar$/),
+      expect.stringMatching(/^ServidorCreado el \d+ \S+ · sin usarRevocar$/),
+    ])
+    expect(within(tokens).getByText(/x-api-key: mpat_…/)).toBeInTheDocument()
+  })
+
+  it('creates a token and shows it once, with the command for Claude Code', async () => {
+    const { user, server, calls } = setup()
+    const tokens = screen.getByRole('region', { name: 'Tokens personales' })
+    await createToken(user, 'Portátil')
+    expect(calls.at(-1)).toMatchObject({ key: 'POST /api/tokens', body: { name: 'Portátil' } })
+
+    const shown = await screen.findByRole('dialog', { name: 'Tu token' })
+    const secret = `mpat_${'1'.padStart(43, 'x')}`
+    expect(within(shown).getByText(secret)).toBeInTheDocument()
+    const command = `claude mcp add --transport http migra ${window.location.origin}/mcp --header "x-api-key: ${secret}"`
+    expect(within(shown).getByText(command)).toBeInTheDocument()
+    await user.click(within(shown).getByRole('button', { name: 'Copiar comando' }))
+    expect(await navigator.clipboard.readText()).toBe(command)
+    await user.click(within(shown).getByRole('button', { name: 'Copiar token' }))
+    expect(await navigator.clipboard.readText()).toBe(secret)
+
+    await user.click(within(shown).getByRole('button', { name: 'Listo' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(tokens).getByRole('listitem')).toHaveTextContent('Portátil')
+    expect(screen.queryByText(secret)).not.toBeInTheDocument()
+    expect(server.state.tokens.map((one) => one.name)).toEqual(['Portátil'])
+  })
+
+  it('cannot be closed while the token is being made, so it is never lost', async () => {
+    let answer: (response: Response) => void = () => undefined
+    const { user } = setup({
+      'POST /api/tokens': () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve
+        }),
+    })
+    const form = await createToken(user, 'Portátil')
+    expect(within(form).getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Crear un token' })).toBeInTheDocument()
+
+    answer(jsonResponse({ ...token('Portátil'), token: 'mpat_ejemplo' }, 201))
+    expect(await screen.findByRole('dialog', { name: 'Tu token' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'what the server says',
+      () =>
+        jsonResponse(
+          { error: 'Ya tienes 20 tokens. Revoca alguno que ya no uses.', code: 'too_many_tokens' },
+          409,
+        ),
+      'Ya tienes 20 tokens. Revoca alguno que ya no uses.',
+    ],
+    ['that there is no connection', offline, 'Sin conexión: no se creó.'],
+  ])('says %s when it cannot create one, and keeps the name', async (_why, answer, expected) => {
+    const { user } = setup({ 'POST /api/tokens': answer })
+    const form = await createToken(user, 'Otro más')
+    expect(await within(form).findByRole('alert')).toHaveTextContent(expected)
+    expect(within(form).getByLabelText('Nombre')).toHaveValue('Otro más')
+  })
+
+  it('asks for a name before sending anything', async () => {
+    const { user, calls } = setup()
+    const form = await createToken(user, '   ')
+    expect(within(form).getByRole('alert')).toHaveTextContent('Ponle un nombre')
+    expect(calls.some((call) => call.key === 'POST /api/tokens')).toBe(false)
+  })
+
+  it('asks before revoking, and then the token goes', async () => {
+    const { user, server, calls } = setup({}, [token('Portátil'), token('Servidor')])
+    await user.click(await screen.findByRole('button', { name: 'Revocar Portátil' }))
+    const confirm = screen.getByRole('alertdialog', { name: '¿Revocar «Portátil»?' })
+    await user.click(within(confirm).getByRole('button', { name: 'Cancelar' }))
+    expect(calls.some((call) => call.key.startsWith('DELETE'))).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'Revocar Portátil' }))
+    const again = screen.getByRole('alertdialog', { name: '¿Revocar «Portátil»?' })
+    await user.click(within(again).getByRole('button', { name: 'Revocar' }))
+    expect(calls.at(-1)?.key).toBe('DELETE /api/tokens/id-port-til')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Revocar Portátil' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: 'Revocar Servidor' })).toBeInTheDocument()
+    expect(await screen.findByText('Token revocado')).toBeInTheDocument()
+    expect(server.state.tokens.map((one) => one.name)).toEqual(['Servidor'])
+  })
+
+  it('takes off the list a token already revoked elsewhere', async () => {
+    const { user, server } = setup({}, [token('Portátil')])
+    await screen.findByRole('button', { name: 'Revocar Portátil' })
+    server.state.tokens = []
+    await user.click(screen.getByRole('button', { name: 'Revocar Portátil' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revocar' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Revocar Portátil' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('keeps the token when it cannot revoke it', async () => {
+    const { user } = setup({ 'DELETE /api/tokens/:id': offline }, [token('Portátil')])
+    await user.click(await screen.findByRole('button', { name: 'Revocar Portátil' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revocar' }),
+    )
+    expect(await screen.findByText(/Sin conexión: el token sigue valiendo/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revocar Portátil' })).toBeInTheDocument()
+  })
+
+  it('offers to try again when the tokens do not load', async () => {
+    let fail = true
+    const { user } = setup({
+      'GET /api/tokens': () => (fail ? offline() : jsonResponse({ tokens: [token('Portátil')] })),
+    })
+    const tokens = screen.getByRole('region', { name: 'Tokens personales' })
+    expect(await within(tokens).findByRole('alert')).toHaveTextContent(
+      'No se pudieron cargar los tokens.',
+    )
+    fail = false
+    await user.click(within(tokens).getByRole('button', { name: 'Reintentar' }))
+    expect(await within(tokens).findByText('Portátil')).toBeInTheDocument()
+    expect(within(tokens).queryByRole('alert')).not.toBeInTheDocument()
   })
 })

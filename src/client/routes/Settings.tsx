@@ -4,12 +4,13 @@ import { useSession } from '../session'
 import { AccountSection } from '../settings/Account'
 import { HouseholdSection } from '../settings/Household'
 import { MoveSection } from '../settings/Move'
+import { PersonalTokens } from '../settings/PersonalTokens'
 import { useTasks } from '../tasks/store'
 import { BackIcon } from '../ui/icons'
 import { useDocumentTitle } from '../useDocumentTitle'
 import styles from './Settings.module.css'
 
-/** «Ajustes»: your account, the household and the move; later Claude. */
+/** «Ajustes»: your account, the household, the move and the tokens for Claude. */
 export function Settings() {
   useDocumentTitle('Ajustes')
   const account = useSession((s) => s.user?.id ?? null)
@@ -37,6 +38,7 @@ export function Settings() {
       <AccountSection />
       <HouseholdSection />
       <MoveSection />
+      <PersonalTokens />
     </main>
   )
 }

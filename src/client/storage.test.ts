@@ -55,6 +55,18 @@ describe('what the device keeps', () => {
     })
   })
 
+  it('drops the copy of the household when the account comes back in another one', () => {
+    const storage = memoryStorage()
+    rememberAccount(ANA, storage)
+    writeJson(storage, accountKey(ANA.id, 'household'), { revision: 3 })
+    writeJson(storage, accountKey(ANA.id, 'outbox'), [])
+    rememberAccount({ ...ANA, name: 'Ana María' }, storage)
+    expect(readJson(storage, accountKey(ANA.id, 'household'))).toEqual({ revision: 3 })
+
+    rememberAccount({ ...ANA, householdId: 'hogar-2' }, storage)
+    expect(storage.contents()).toEqual({ 'migra:v1:account': { ...ANA, householdId: 'hogar-2' } })
+  })
+
   it('keeps the view chosen on the device, whoever enters or leaves', () => {
     const storage = memoryStorage()
     expect(savedView(storage)).toBe('topic')

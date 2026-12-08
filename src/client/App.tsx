@@ -10,6 +10,7 @@ import { Register } from './routes/Register'
 import { Settings } from './routes/Settings'
 import { safeReturnPath, useSession } from './session'
 import { useTasks } from './tasks/store'
+import { keepInSync } from './tasks/sync'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { FullPageMessage } from './ui/FullPageMessage'
@@ -107,6 +108,10 @@ function BackFromLogin() {
 }
 
 function PrivateRoutes() {
+  // While the app is in view, what waits goes as soon as it can and what
+  // changed elsewhere (someone else, Claude) comes.
+  useEffect(() => keepInSync(), [])
+
   return (
     <Switch>
       <Route path="/">

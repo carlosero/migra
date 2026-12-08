@@ -7,6 +7,7 @@ import { titleKey } from '../../shared/text'
 import { classify } from '../../shared/topics/classify'
 import { ApiError, householdApi, tasksApi } from '../api'
 import { browserTimeZone, useSession } from '../session'
+import { deviceStorage, type KeyValueStorage } from '../storage'
 import { showToast } from '../ui/toast'
 import { newTaskId } from './ids'
 import {
@@ -22,15 +23,10 @@ import {
   type TaskOp,
   titleTaken,
 } from './ops'
+import { type Queued, readSaved, saveBase, saveQueue } from './outbox'
 import { householdLabels } from './views'
 
 export type TasksStatus = 'idle' | 'loading' | 'ready' | 'error'
-
-/** A change made here and not yet confirmed by the server. */
-export interface Queued {
-  seq: number
-  op: TaskOp
-}
 
 export interface TasksState {
   status: TasksStatus
@@ -69,7 +65,7 @@ export interface TasksState {
   connectionBack(): void
   /** The session is back after it ended: carry on. */
   resume(): void
-  /** Another account, or none: forget everything. */
+  /** Another account, or none: forget everything in memory (what the device keeps stays). */
   reset(): void
 }
 
@@ -83,6 +79,8 @@ export interface TasksDeps {
   online: () => boolean
   /** The name of whoever uses the app: shown on what they add or do until the server answers. */
   me: () => string | null
+  /** Where each account's household and changes are kept between visits. */
+  storage: KeyValueStorage | null
 }
 
 /**
@@ -138,6 +136,7 @@ export function createTasksStore(deps: Partial<TasksDeps> = {}) {
   const online =
     deps.online ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false)
   const me = deps.me ?? (() => useSession.getState().user?.name ?? null)
+  const storage = deps.storage === undefined ? deviceStorage() : deps.storage
 
   let seq = 0
   let sending = false
@@ -152,12 +151,22 @@ export function createTasksStore(deps: Partial<TasksDeps> = {}) {
   // Goes up on reset: answers that arrive for a previous session are ignored.
   let generation = 0
 
-  return create<TasksState>()((set, get) => {
+  const store = create<TasksState>()((set, get) => {
     const at = (offsetMs = 0) => new Date(now() + offsetMs).toISOString()
     const ops = (queue: Queued[]) => queue.map((queued) => queued.op)
 
     function setBase(base: HouseholdSnapshot) {
-      set((state) => ({ base, tasks: applyOps(base.tasks, ops(state.queue)) }))
+      set((state) => {
+        // Another household (the account joined one, or was taken out of
+        // this one): what waited was for the one before.
+        const queue = state.base && state.base.household.id !== base.household.id ? [] : state.queue
+        return {
+          base,
+          queue,
+          tasks: applyOps(base.tasks, ops(queue)),
+          backlog: state.backlog && queue.length > 0,
+        }
+      })
     }
 
     /**
@@ -315,7 +324,22 @@ export function createTasksStore(deps: Partial<TasksDeps> = {}) {
           return
         }
         get().reset()
-        set({ account })
+        // What this device kept opens at once, also without a network; the
+        // server then sends only what changed since.
+        const saved = account ? readSaved(storage, account) : null
+        if (saved) {
+          seq = Math.max(seq, ...saved.queue.map((queued) => queued.seq))
+          set({
+            account,
+            status: saved.base ? 'ready' : 'idle',
+            base: saved.base,
+            queue: saved.queue,
+            tasks: applyOps(saved.base?.tasks ?? [], ops(saved.queue)),
+            backlog: saved.queue.length > 0,
+          })
+        } else {
+          set({ account })
+        }
         void get().load()
       },
 
@@ -476,6 +500,31 @@ export function createTasksStore(deps: Partial<TasksDeps> = {}) {
       },
     }
   })
+
+  // What changes is kept on the device at once (before the next task), so
+  // closing the app right after a change does not lose it.
+  let unsaved: { base: boolean; queue: boolean } | null = null
+  store.subscribe((state, previous) => {
+    // Opening another account (or none) brings its own copy: nothing new to keep.
+    if (state.account === null || state.account !== previous.account) return
+    const base = state.base !== previous.base
+    const queue = state.queue !== previous.queue
+    if (!base && !queue) return
+    if (!unsaved) {
+      unsaved = { base: false, queue: false }
+      queueMicrotask(() => {
+        const pending = unsaved
+        unsaved = null
+        const { account, base: copy, queue: waiting } = store.getState()
+        if (!pending || account === null) return
+        if (pending.base && copy) saveBase(storage, account, copy)
+        if (pending.queue) saveQueue(storage, account, waiting)
+      })
+    }
+    unsaved.base ||= base
+    unsaved.queue ||= queue
+  })
+  return store
 }
 
 /** The household of the account that is logged in. */

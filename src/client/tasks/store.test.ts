@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { HouseholdSnapshot } from '../../shared/household'
 import { sortTasks } from '../../shared/order'
 import type { Task } from '../../shared/task'
 import { setUnauthorizedHandler } from '../api'
 import { type Handler, jsonResponse, mockApi } from '../test/fetch'
 import { fakeHouseholdServer, makeTask } from '../test/householdServer'
+import { memoryStorage } from '../test/storage'
+import { readSaved, saveBase, saveQueue } from './outbox'
 import { createTasksStore, RETRY_DELAYS_MS, type TasksDeps } from './store'
 
 const ANA = 'cuenta-de-ana'
@@ -12,6 +15,31 @@ const noNetwork = () => Promise.reject(new TypeError('Failed to fetch'))
 const task = makeTask
 
 type Routes = Record<string, Handler>
+type Server = ReturnType<typeof fakeHouseholdServer>
+
+/** One of the fake server's answers, as it is. */
+function route(server: Server, key: string): Handler {
+  const handler = server.routes[key]
+  if (!handler) throw new Error(`No route ${key}`)
+  return handler
+}
+
+/** The server's routes, each failing as without a network while `connected()` says no. */
+function withNetwork(routes: Routes, connected: () => boolean): Routes {
+  return Object.fromEntries(
+    Object.entries(routes).map(([key, handler]) => [
+      key,
+      (init: RequestInit | undefined, url: string) =>
+        connected() ? handler(init, url) : noNetwork(),
+    ]),
+  )
+}
+
+/** The household as the server has it now. */
+function snapshotOf(server: Server): HouseholdSnapshot {
+  const { revision, household, members, tasks } = server.state
+  return structuredClone({ revision, household, members, tasks })
+}
 
 /** A store against a household server in memory; `change` replaces some of its answers. */
 async function setup(
@@ -22,11 +50,12 @@ async function setup(
   const server = fakeHouseholdServer(tasks)
   const api = mockApi({ ...server.routes, ...change(server.routes) })
   const notify = vi.fn()
-  const store = createTasksStore({ notify, online: () => true, me: () => 'Ana', ...deps })
+  const storage = memoryStorage()
+  const store = createTasksStore({ notify, online: () => true, me: () => 'Ana', storage, ...deps })
   store.getState().open(ANA)
   await vi.waitFor(() => expect(store.getState().status).toBe('ready'))
   const keys = () => api.calls.map((call) => call.key)
-  return { server, api, store, notify, keys }
+  return { server, api, store, notify, keys, storage }
 }
 
 type Store = Awaited<ReturnType<typeof setup>>['store']
@@ -201,7 +230,7 @@ describe('the list of the household', () => {
     let ended = true
     const expired = vi.fn()
     setUnauthorizedHandler(expired)
-    const { store, server } = await setup([], (routes) => ({
+    const { store, server, storage } = await setup([], (routes) => ({
       'POST /api/tasks': (init, url) => {
         const add = routes['POST /api/tasks']
         return ended || !add
@@ -214,6 +243,8 @@ describe('the list of the household', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(store.getState().queue).toHaveLength(1)
     expect(server.state.tasks).toHaveLength(0)
+    // Kept on the device too, in case the app closes before entering again.
+    expect(readSaved(storage, ANA)?.queue).toHaveLength(1)
 
     ended = false
     store.getState().resume()
@@ -247,7 +278,12 @@ describe('without a connection', () => {
       ...server.routes,
       'POST /api/tasks': (init, url) => (connected && add ? add(init, url) : noNetwork()),
     })
-    const store = createTasksStore({ notify: vi.fn(), online: () => true, me: () => 'Ana' })
+    const store = createTasksStore({
+      notify: vi.fn(),
+      online: () => true,
+      me: () => 'Ana',
+      storage: memoryStorage(),
+    })
     store.getState().open(ANA)
     await vi.waitFor(() => expect(store.getState().status).toBe('ready'))
 
@@ -267,7 +303,7 @@ describe('without a connection', () => {
     const server = fakeHouseholdServer()
     mockApi({ ...server.routes, 'POST /api/tasks': () => jsonResponse({ error: 'x' }, 500) })
     const notify = vi.fn()
-    const store = createTasksStore({ notify, online: () => true, me: () => 'Ana' })
+    const store = createTasksStore({ notify, online: () => true, me: () => 'Ana', storage: null })
     store.getState().open(ANA)
     await vi.waitFor(() => expect(store.getState().status).toBe('ready'))
 
@@ -280,5 +316,221 @@ describe('without a connection', () => {
     expect(store.getState().queue).toHaveLength(0)
     expect(store.getState().tasks).toEqual([])
     expect(notify).toHaveBeenCalledWith('No se pudo guardar un cambio. Vuelve a probar.')
+  })
+})
+
+describe('kept on the device', () => {
+  it('opens with the copy the device kept, also without a network', async () => {
+    const { server, storage } = await setup([task(1, 'Vender el carro')])
+    await vi.waitFor(() => expect(readSaved(storage, ANA)?.base?.revision).toBe(1))
+
+    mockApi(withNetwork(server.routes, () => false))
+    const reopened = createTasksStore({
+      notify: vi.fn(),
+      online: () => false,
+      me: () => 'Ana',
+      storage,
+    })
+    reopened.getState().open(ANA)
+    // At once, before the server could answer.
+    expect(reopened.getState().status).toBe('ready')
+    expect(titles(reopened)).toEqual([[1, 'Vender el carro', false]])
+    await vi.waitFor(() => expect(reopened.getState().offline).toBe(true))
+    expect(reopened.getState().status).toBe('ready')
+  })
+
+  it('keeps every change on the device: closing the app without a network loses nothing', async () => {
+    let connected = true
+    const server = fakeHouseholdServer([
+      task(1, 'Vender el carro'),
+      task(2, 'Sacar el pasaporte'),
+      task(3, 'Llamar al banco'),
+    ])
+    mockApi(withNetwork(server.routes, () => connected))
+    const storage = memoryStorage()
+    const store = createTasksStore({
+      notify: vi.fn(),
+      online: () => connected,
+      me: () => 'Ana',
+      storage,
+    })
+    store.getState().open(ANA)
+    await vi.waitFor(() => expect(store.getState().status).toBe('ready'))
+
+    connected = false
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    store.getState().add('Comprar los pasajes')
+    store.getState().toggle(task(1, '').id)
+    store.getState().update(task(2, '').id, { dueDate: '2027-01-15' })
+    store.getState().remove(task(3, '').id)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.getState()).toMatchObject({ offline: true, backlog: true })
+    expect(readSaved(storage, ANA)?.queue.map((queued) => queued.op.kind)).toEqual([
+      'add',
+      'patch',
+      'patch',
+      'delete',
+    ])
+
+    // The app closes; it opens again once the connection is back.
+    store.getState().reset()
+    vi.useRealTimers()
+    connected = true
+    const reopened = createTasksStore({
+      notify: vi.fn(),
+      online: () => true,
+      me: () => 'Ana',
+      storage,
+    })
+    reopened.getState().open(ANA)
+    const expected = [
+      [2, 'Sacar el pasaporte', false],
+      [null, 'Comprar los pasajes', false],
+      [1, 'Vender el carro', true],
+    ]
+    expect(titles(reopened)).toEqual(expected)
+    expect(reopened.getState().backlog).toBe(true)
+
+    await settled(reopened)
+    expect(titles(reopened)).toEqual([expected[0], [4, 'Comprar los pasajes', false], expected[2]])
+    expect(reopened.getState().tasks.find((t) => t.number === 2)?.dueDate).toBe('2027-01-15')
+    expect(server.state.tasks.map((t) => [t.number, t.doneAt !== null])).toEqual([
+      [1, true],
+      [2, false],
+      [4, false],
+    ])
+    await vi.waitFor(() => expect(readSaved(storage, ANA)?.queue).toEqual([]))
+    expect(readSaved(storage, ANA)?.base?.revision).toBe(server.state.revision)
+  })
+
+  it('puts what waits on top of a newer copy from the server', async () => {
+    const server = fakeHouseholdServer([task(1, 'Vender el carro'), task(2, 'Sacar el pasaporte')])
+    const storage = memoryStorage()
+    saveBase(storage, ANA, snapshotOf(server))
+    saveQueue(storage, ANA, [
+      {
+        seq: 1,
+        op: {
+          kind: 'patch',
+          at: '2026-12-07T12:00:00.000Z',
+          by: 'Ana',
+          id: task(1, '').id,
+          patch: { done: true },
+        },
+      },
+    ])
+    // Meanwhile, someone else renamed a task and added another.
+    server.state.tasks = [
+      server.state.tasks[0] as Task,
+      { ...(server.state.tasks[1] as Task), title: 'Renovar el pasaporte' },
+      task(3, 'Comprar los pasajes', { createdBy: 'Luis' }),
+    ]
+    server.state.revision = 3
+    server.state.nextNumber = 4
+    let release = () => {}
+    const patch = route(server, 'PATCH /api/tasks/:id')
+    mockApi({
+      ...server.routes,
+      'PATCH /api/tasks/:id': (init, url) =>
+        new Promise((resolve) => {
+          release = () => resolve(patch(init, url))
+        }),
+    })
+    const store = createTasksStore({
+      notify: vi.fn(),
+      online: () => true,
+      me: () => 'Ana',
+      storage,
+    })
+    store.getState().open(ANA)
+    const both = [
+      [2, 'Renovar el pasaporte', false],
+      [3, 'Comprar los pasajes', false],
+      [1, 'Vender el carro', true],
+    ]
+    await vi.waitFor(() => expect(titles(store)).toEqual(both))
+    expect(server.state.tasks[0]?.doneAt).toBeNull()
+
+    release()
+    await settled(store)
+    expect(titles(store)).toEqual(both)
+    expect(server.state.tasks[0]?.doneAt).not.toBeNull()
+  })
+
+  it('keeps both changes when two people change different fields of a task', async () => {
+    const server = fakeHouseholdServer([task(1, 'Vender el carro')])
+    mockApi(server.routes)
+    const open = (account: string, name: string) => {
+      const store = createTasksStore({
+        notify: vi.fn(),
+        online: () => true,
+        me: () => name,
+        storage: memoryStorage(),
+      })
+      store.getState().open(account)
+      return store
+    }
+    const ana = open(ANA, 'Ana')
+    const luis = open('cuenta-de-luis', 'Luis')
+    await vi.waitFor(() => {
+      expect(ana.getState().status).toBe('ready')
+      expect(luis.getState().status).toBe('ready')
+    })
+
+    const id = task(1, '').id
+    ana.getState().update(id, { title: 'Vender el carro y la moto' })
+    luis.getState().update(id, { dueDate: '2027-01-15', important: true })
+    await settled(ana)
+    await settled(luis)
+    const both = { title: 'Vender el carro y la moto', dueDate: '2027-01-15', important: true }
+    expect(server.state.tasks[0]).toMatchObject(both)
+    // Each sees the other's change with the next refresh.
+    await vi.waitFor(() => {
+      ana.getState().retry()
+      luis.getState().retry()
+      expect(ana.getState().tasks[0]).toMatchObject(both)
+      expect(luis.getState().tasks[0]).toMatchObject(both)
+    })
+  })
+
+  it('drops the copy and what waited when the household is another one', async () => {
+    const server = fakeHouseholdServer([task(1, 'Vender el carro')])
+    const storage = memoryStorage()
+    const before = snapshotOf(server)
+    saveBase(storage, ANA, {
+      ...before,
+      household: { ...before.household, id: 'hogar-de-antes' },
+      tasks: [task(7, 'Pintar la casa')],
+    })
+    saveQueue(storage, ANA, [
+      {
+        seq: 1,
+        op: {
+          kind: 'add',
+          at: '2026-12-07T12:00:00.000Z',
+          by: 'Ana',
+          entries: [{ id: '00000000-0000-4000-8000-0000000000aa', title: 'Comprar los pasajes' }],
+        },
+      },
+    ])
+    const api = mockApi(server.routes)
+    const store = createTasksStore({
+      notify: vi.fn(),
+      online: () => true,
+      me: () => 'Ana',
+      storage,
+    })
+    store.getState().open(ANA)
+    await vi.waitFor(() => expect(titles(store)).toEqual([[1, 'Vender el carro', false]]))
+    expect(store.getState()).toMatchObject({ queue: [], backlog: false })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(api.calls.map((call) => call.key)).toEqual(['GET /api/household'])
+    expect(server.state.tasks).toHaveLength(1)
+    await vi.waitFor(() =>
+      expect(readSaved(storage, ANA)).toMatchObject({
+        base: { household: { id: 'hogar-1' } },
+        queue: [],
+      }),
+    )
   })
 })

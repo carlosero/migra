@@ -76,16 +76,21 @@ export function rememberedAccount(
 
 /**
  * The account that entered: kept, to open with it without a network. What
- * another account left on this device goes; what is of the device (the view) stays.
+ * another account left on this device goes, and so does the copy of another
+ * household of this one (it joined another); what is of the device (the view) stays.
  */
 export function rememberAccount(
   user: SessionUserInfo,
   storage: KeyValueStorage | null = deviceStorage(),
 ): void {
   if (!storage) return
+  const before = rememberedAccount(storage)
+  const sameHousehold = before?.id === user.id && before.householdId === user.householdId
   const own = accountKey(user.id, '')
   for (const key of keys(storage)) {
-    if (ofAnAccount(key) && !key.startsWith(own)) storage.removeItem(key)
+    if (ofAnAccount(key) && (!key.startsWith(own) || (before && !sameHousehold))) {
+      storage.removeItem(key)
+    }
   }
   writeJson(storage, ACCOUNT_KEY, {
     id: user.id,

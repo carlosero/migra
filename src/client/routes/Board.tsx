@@ -17,6 +17,7 @@ import { useSession } from '../session'
 import { type ListView, savedView, saveView } from '../storage'
 import { AddForm } from '../tasks/AddForm'
 import { taskName } from '../tasks/describe'
+import { waitingChanges } from '../tasks/outbox'
 import { useTasks } from '../tasks/store'
 import { TaskRow } from '../tasks/TaskRow'
 import { TaskSheet } from '../tasks/TaskSheet'
@@ -274,6 +275,9 @@ export function Board() {
   const status = useTasks((s) => s.status)
   const tasks = useTasks((s) => s.tasks)
   const updateReady = usePwa((s) => s.updateReady)
+  const offline = useTasks((s) => s.offline)
+  const backlog = useTasks((s) => s.backlog)
+  const waiting = useTasks((s) => waitingChanges(s.queue))
   const hasCopy = useTasks((s) => s.base !== null)
   const timeZone = useTasks((s) => s.base?.household.timezone ?? 'UTC')
   const moveDate = useTasks((s) => s.base?.household.moveDate ?? null)
@@ -537,6 +541,15 @@ export function Board() {
     />
   )
 
+  const pending = `${waiting} ${waiting === 1 ? 'cambio' : 'cambios'} por enviar`
+  const notice = offline
+    ? waiting > 0
+      ? `Sin conexión · ${pending}`
+      : 'Sin conexión'
+    : backlog && waiting > 0
+      ? 'Enviando…'
+      : null
+
   let content: ReactNode
   if (!hasCopy && tasks.length === 0 && (status === 'idle' || status === 'loading')) {
     content = (
@@ -664,19 +677,27 @@ export function Board() {
           ]}
         />
       </header>
-      {updateReady ? (
-        <p className={styles.notice}>
-          <span className={`${styles.noticeDot} ${styles.noticeNew}`} aria-hidden="true" />
-          Nueva versión
-          <button
-            type="button"
-            className={styles.noticeAction}
-            onClick={() => void usePwa.getState().applyUpdate()}
-          >
-            Actualizar
-          </button>
-        </p>
-      ) : null}
+      <div role="status">
+        {notice ? (
+          <p className={styles.notice}>
+            <span className={styles.noticeDot} aria-hidden="true" />
+            {notice}
+          </p>
+        ) : null}
+        {updateReady ? (
+          <p className={styles.notice}>
+            <span className={`${styles.noticeDot} ${styles.noticeNew}`} aria-hidden="true" />
+            Nueva versión
+            <button
+              type="button"
+              className={styles.noticeAction}
+              onClick={() => void usePwa.getState().applyUpdate()}
+            >
+              Actualizar
+            </button>
+          </p>
+        ) : null}
+      </div>
       {tasks.length > 0 ? <Progress done={doneCount} total={tasks.length} /> : null}
       <AddForm onAdd={add} />
       {tasks.length > 0 ? toolbar : null}

@@ -277,6 +277,54 @@ describe('a new version', () => {
   })
 })
 
+describe('without a connection', () => {
+  it('says so, with how many changes wait, and «Enviando…» once it is back', async () => {
+    let connected = false
+    let release = () => {}
+    const noNetwork = () => Promise.reject(new TypeError('Failed to fetch'))
+    renderBoard([makeTask(1, 'Vender el carro')], (routes) => {
+      const add = routes['POST /api/tasks']
+      const patch = routes['PATCH /api/tasks/:id']
+      return {
+        'POST /api/tasks': (init, url) =>
+          connected && add
+            ? new Promise((resolve) => {
+                release = () => resolve(add(init, url))
+              })
+            : noNetwork(),
+        'PATCH /api/tasks/:id': (init, url) =>
+          connected && patch ? patch(init, url) : noNetwork(),
+      }
+    })
+    await screen.findByRole('checkbox', { name: '#1 Vender el carro' })
+    expect(screen.queryByText(/Sin conexión|Enviando/)).not.toBeInTheDocument()
+
+    act(() => useTasks.getState().connectionLost())
+    expect(screen.getByText('Sin conexión')).toBeVisible()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: '#1 Vender el carro' }))
+    expect(await screen.findByText('Sin conexión · 1 cambio por enviar')).toBeVisible()
+    await userEvent.click(addField())
+    await userEvent.paste('comprar los pasajes\nvender la moto')
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByText('Sin conexión · 3 cambios por enviar')).toBeVisible()
+    // At once, in their topic, without a number until the server gives one.
+    expect(screen.getByRole('checkbox', { name: 'Comprar los pasajes' })).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: 'Vender la moto' })).toBeVisible()
+
+    connected = true
+    act(() => useTasks.getState().connectionBack())
+    expect(await screen.findByText('Enviando…')).toBeVisible()
+    await waitFor(() => {
+      release()
+      expect(screen.queryByText('Enviando…')).not.toBeInTheDocument()
+    })
+    expect(await screen.findByRole('checkbox', { name: '#2 Comprar los pasajes' })).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: '#3 Vender la moto' })).toBeVisible()
+    expect(screen.queryByText(/Sin conexión/)).not.toBeInTheDocument()
+  })
+})
+
 describe('the list by topic', () => {
   beforeEach(() => {
     // Monday 7 December 2026, at noon (only the date: timers stay real).
